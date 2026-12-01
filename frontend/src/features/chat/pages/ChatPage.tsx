@@ -92,12 +92,12 @@ export function ChatPage() {
             </button>
           )}
           <ChatTranscript
-            key={activeConversation?.id ?? 'no-conversation'}
+            key={`transcript-${activeConversation?.id ?? 'none'}`}
             messages={visibleMessages}
             isSending={isSending}
             statusMessage={statusMessage}
           />
-          <ChatComposer key={activeConversation?.id ?? 'no-conversation'} />
+          <ChatComposer key={`composer-${activeConversation?.id ?? 'none'}`} />
         </div>
       </main>
     </div>

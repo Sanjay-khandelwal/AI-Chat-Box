@@ -32,6 +32,7 @@ export interface ChatMessage {
   content: string
   createdAt?: string
   attachments?: string[]
+  uploadedFiles?: File[]
   references?: ChatReference[]
   incomplete?: boolean
 }

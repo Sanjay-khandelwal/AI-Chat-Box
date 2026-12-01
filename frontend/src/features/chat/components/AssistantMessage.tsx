@@ -6,9 +6,14 @@ import { splitResponseSections } from './responseSections'
 interface AssistantMessageProps {
   content: string
   references?: ChatReference[]
+  uploadedFiles?: File[]
 }
 
-export function AssistantMessage({ content, references = [] }: AssistantMessageProps) {
+export function AssistantMessage({
+  content,
+  references = [],
+  uploadedFiles = [],
+}: AssistantMessageProps) {
   const sections = splitResponseSections(content)
 
   return (
@@ -26,7 +31,7 @@ export function AssistantMessage({ content, references = [] }: AssistantMessageP
             />
           ))}
         </div>
-        <MessageReferences references={references} />
+        <MessageReferences references={references} uploadedFiles={uploadedFiles} />
       </div>
     </article>
   )

@@ -12,6 +12,7 @@ interface ChatTranscriptProps {
 export function ChatTranscript({ messages, isSending, statusMessage }: ChatTranscriptProps) {
   const bottomRef = useRef<HTMLDivElement>(null)
   const isInitialScroll = useRef(true)
+  const uploadedFiles = messages.flatMap((message) => message.uploadedFiles ?? [])
 
   useEffect(() => {
     const bottom = bottomRef.current
@@ -63,6 +64,7 @@ export function ChatTranscript({ messages, isSending, statusMessage }: ChatTrans
               key={message.id}
               content={message.content}
               references={message.references}
+              uploadedFiles={uploadedFiles}
             />
           )
         }
@@ -71,6 +73,7 @@ export function ChatTranscript({ messages, isSending, statusMessage }: ChatTrans
             key={message.id}
             content={message.content}
             attachments={message.attachments}
+            uploadedFiles={message.uploadedFiles}
           />
         )
       })}

@@ -211,6 +211,66 @@ a {
   color: var(--danger);
 }
 
+.confirm-dialog {
+  width: min(440px, calc(100% - 32px));
+  max-width: calc(100% - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.confirm-dialog::backdrop {
+  background: rgb(18 32 24 / 45%);
+  backdrop-filter: blur(2px);
+}
+
+.confirm-dialog-content {
+  padding: 24px;
+}
+
+.confirm-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.confirm-dialog p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.confirm-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 22px;
+}
+
+.confirm-dialog-actions button {
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.confirm-dialog-cancel {
+  background: #fff;
+  color: #536157;
+}
+
+.confirm-dialog-confirm {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+
 .conversation-history-empty {
   margin: 4px 10px;
   color: var(--muted);
@@ -732,15 +792,59 @@ a {
 }
 
 .message-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
   margin: 7px 2px 0;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
+  padding: 0;
+  list-style: none;
 }
 
-.message-row-user .message-attachments {
-  text-align: right;
+.message-attachment {
+  display: flex;
+  min-width: 0;
+  max-width: min(100%, 320px);
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border: 1px solid #d3eadc;
+  border-radius: 8px;
+  background: #fff;
+  color: #405248;
+  font: inherit;
+  text-align: left;
+}
+
+.message-attachment:hover:not(:disabled) {
+  border-color: #a9c5b7;
+  background: #f6faf7;
+}
+
+.message-attachment:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.message-attachment-type {
+  display: grid;
+  min-width: 32px;
+  height: 24px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 5px;
+  background: #edf5f0;
+  color: var(--brand-dark);
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.message-attachment-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .message-row-user .message-bubble {

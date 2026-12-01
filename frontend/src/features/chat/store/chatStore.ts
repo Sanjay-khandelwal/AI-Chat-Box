@@ -21,6 +21,7 @@ function createMessage(
   content: string,
   attachments?: string[],
   references?: ChatReference[],
+  uploadedFiles?: File[],
 ): ChatMessage {
   return {
     id: crypto.randomUUID(),
@@ -28,6 +29,7 @@ function createMessage(
     content,
     createdAt: new Date().toISOString(),
     attachments,
+    uploadedFiles,
     references,
   }
 }
@@ -212,6 +214,8 @@ export const useChatStore = create<ChatState>()((set, get) => {
         'user',
         trimmedMessage,
         documents.map((document) => document.name),
+        undefined,
+        documents,
       )
       const assistantMessage = createMessage('assistant', '')
       const updatedConversation: ChatConversation = {
@@ -239,7 +243,11 @@ export const useChatStore = create<ChatState>()((set, get) => {
         const response = await streamChatMessage(conversation.id, trimmedMessage, documents, {
           onChunk: (chunk) => {
             set((current) => {
-              if (current.streamingMessage?.id !== assistantMessage.id) {
+              if (
+                current.streamingConversationId !== conversation.id ||
+                current.activeConversation?.id !== conversation.id ||
+                current.streamingMessage?.id !== assistantMessage.id
+              ) {
                 return current
               }
               return {

@@ -47,6 +47,8 @@ export function ChatComposer() {
 
     void sendMessage(message, documents)
     setMessage('')
+    setDocuments([])
+    setDocumentError(null)
   }
 
   return (
