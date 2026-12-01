@@ -1,0 +1,118 @@
+import { useState, type ChangeEvent, type FormEvent } from 'react'
+import { useChatStore } from '../store/chatStore'
+
+const maxDocuments = 4
+const maxDocumentBytes = 8 * 1024 * 1024
+const supportedDocument = /\.(pdf|docx|txt|md|markdown)$/i
+
+export function ChatComposer() {
+  const [message, setMessage] = useState('')
+  const [documents, setDocuments] = useState<File[]>([])
+  const [documentError, setDocumentError] = useState<string | null>(null)
+  const isSending = useChatStore((state) => state.isSending)
+  const isLoading = useChatStore((state) => state.isLoading)
+  const hasActiveConversation = useChatStore((state) => state.activeConversation !== null)
+  const isDisabled = isSending || isLoading || !hasActiveConversation
+  const sendMessage = useChatStore((state) => state.sendMessage)
+
+  function handleDocumentChange(event: ChangeEvent<HTMLInputElement>) {
+    const selected = Array.from(event.currentTarget.files ?? [])
+    event.currentTarget.value = ''
+    setDocumentError(null)
+
+    const nextDocuments = [...documents]
+    for (const document of selected) {
+      if (!supportedDocument.test(document.name)) {
+        setDocumentError('Choose a PDF, DOCX, TXT, or Markdown document.')
+        break
+      }
+      if (document.size > maxDocumentBytes) {
+        setDocumentError('Each document must be 8 MB or smaller.')
+        break
+      }
+      if (nextDocuments.length >= maxDocuments) {
+        setDocumentError('Attach up to four documents at a time.')
+        break
+      }
+      nextDocuments.push(document)
+    }
+    setDocuments(nextDocuments)
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!message.trim() || isDisabled) {
+      return
+    }
+
+    void sendMessage(message, documents)
+    setMessage('')
+  }
+
+  return (
+    <form className="composer" onSubmit={handleSubmit}>
+      <label className="visually-hidden" htmlFor="chat-message">
+        Message
+      </label>
+      <div className="document-picker">
+        <label className="attach-button" htmlFor="chat-documents">
+          Attach documents
+        </label>
+        <input
+          id="chat-documents"
+          className="visually-hidden"
+          type="file"
+          accept=".pdf,.docx,.txt,.md,.markdown"
+          multiple
+          disabled={isDisabled}
+          onChange={handleDocumentChange}
+        />
+        <span className="document-hint">PDF, DOCX, TXT, Markdown · up to 4 files, 8 MB each</span>
+      </div>
+      {documents.length > 0 && (
+        <ul className="selected-documents" aria-label="Selected documents">
+          {documents.map((document, index) => (
+            <li key={`${document.name}-${document.lastModified}-${index}`}>
+              <span>{document.name}</span>
+              <button
+                type="button"
+                aria-label={`Remove ${document.name}`}
+                disabled={isDisabled}
+                onClick={() => setDocuments((current) => current.filter((_, item) => item !== index))}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {documentError && <p className="document-error" role="alert">{documentError}</p>}
+      <textarea
+        id="chat-message"
+        value={message}
+        onChange={(event) => setMessage(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault()
+            event.currentTarget.form?.requestSubmit()
+          }
+        }}
+        placeholder="Ask anything..."
+        maxLength={4000}
+        disabled={isDisabled}
+        rows={2}
+      />
+      <div className="composer-footer">
+        <span className="composer-hint">
+          {documents.length > 0
+            ? 'Selected documents stay attached for follow-up questions'
+            : 'Press Enter to send · Shift + Enter for a new line'}
+        </span>
+        <button className="send-button" type="submit" disabled={!message.trim() || isDisabled}>
+          {isSending ? 'Thinking…' : 'Send'}
+          <span aria-hidden="true">↑</span>
+        </button>
+      </div>
+    </form>
+  )
+}

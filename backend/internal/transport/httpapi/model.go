@@ -1,0 +1,49 @@
+package httpapi
+
+type ChatRequest struct {
+	Message string `json:"message"`
+}
+
+type ChatResponse struct {
+	Reply      string          `json:"reply"`
+	References []ChatReference `json:"references"`
+}
+
+type ChatReference struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Location string `json:"location"`
+}
+
+type ErrorResponse struct {
+	Error string `json:"error"`
+}
+
+type ConversationSummaryResponse struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+type ConversationMessageResponse struct {
+	ID          string          `json:"id"`
+	Role        string          `json:"role"`
+	Content     string          `json:"content"`
+	Attachments []string        `json:"attachments,omitempty"`
+	References  []ChatReference `json:"references,omitempty"`
+	Incomplete  bool            `json:"incomplete,omitempty"`
+	CreatedAt   string          `json:"createdAt"`
+}
+
+type ConversationResponse struct {
+	ID        string                        `json:"id"`
+	Title     string                        `json:"title"`
+	CreatedAt string                        `json:"createdAt"`
+	UpdatedAt string                        `json:"updatedAt"`
+	Messages  []ConversationMessageResponse `json:"messages"`
+}
+
+type ConversationListResponse struct {
+	Conversations []ConversationSummaryResponse `json:"conversations"`
+}

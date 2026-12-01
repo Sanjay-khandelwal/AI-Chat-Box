@@ -1,0 +1,332 @@
+import { create } from 'zustand'
+import { getErrorMessage } from '../../../shared/api/ApiError'
+import {
+  createConversation,
+  deleteConversation,
+  getConversation,
+  listConversations,
+  streamChatMessage,
+} from '../api/chatApi'
+import type {
+  ChatConversation,
+  ChatConversationSummary,
+  ChatMessage,
+  ChatReference,
+} from '../model/chat'
+
+const maxConversations = 30
+
+function createMessage(
+  role: ChatMessage['role'],
+  content: string,
+  attachments?: string[],
+  references?: ChatReference[],
+): ChatMessage {
+  return {
+    id: crypto.randomUUID(),
+    role,
+    content,
+    createdAt: new Date().toISOString(),
+    attachments,
+    references,
+  }
+}
+
+function titleFromMessage(message: string): string {
+  const title = message.replace(/\s+/g, ' ').trim()
+  const characters = Array.from(title)
+  return characters.length > 42 ? `${characters.slice(0, 42).join('')}…` : title
+}
+
+function summaryFromConversation(conversation: ChatConversation): ChatConversationSummary {
+  return {
+    id: conversation.id,
+    title: conversation.title,
+    createdAt: conversation.createdAt,
+    updatedAt: conversation.updatedAt,
+  }
+}
+
+function recentFirst(conversations: ChatConversationSummary[]): ChatConversationSummary[] {
+  return conversations.sort(
+    (left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt),
+  )
+}
+
+interface ChatState {
+  conversations: ChatConversationSummary[]
+  activeConversation: ChatConversation | null
+  streamingConversationId: string | null
+  streamingMessage: ChatMessage | null
+  isInitialized: boolean
+  isLoading: boolean
+  isSending: boolean
+  statusMessage: string | null
+  error: string | null
+  initialize: () => Promise<void>
+  startConversation: () => Promise<void>
+  selectConversation: (conversationId: string) => Promise<void>
+  deleteConversation: (conversationId: string) => Promise<void>
+  sendMessage: (message: string, documents: File[]) => Promise<void>
+  reset: () => void
+  dismissError: () => void
+}
+
+export const useChatStore = create<ChatState>()((set, get) => {
+  let initialization: Promise<void> | null = null
+
+  return {
+    conversations: [],
+    activeConversation: null,
+    streamingConversationId: null,
+    streamingMessage: null,
+    isInitialized: false,
+    isLoading: false,
+    isSending: false,
+    statusMessage: null,
+    error: null,
+    initialize: async () => {
+      if (get().isInitialized) {
+        return
+      }
+      if (initialization) {
+        return initialization
+      }
+
+      initialization = (async () => {
+        set({ isLoading: true, error: null })
+        try {
+          let conversations = await listConversations()
+          let activeConversation: ChatConversation
+          if (conversations.length === 0) {
+            activeConversation = await createConversation()
+            conversations = [summaryFromConversation(activeConversation)]
+          } else {
+            activeConversation = await getConversation(conversations[0].id)
+          }
+          set({
+            conversations: recentFirst(conversations),
+            activeConversation,
+            isInitialized: true,
+          })
+        } catch (error) {
+          set({ error: getErrorMessage(error) })
+        } finally {
+          set({ isLoading: false })
+          initialization = null
+        }
+      })()
+      return initialization
+    },
+    startConversation: async () => {
+      const state = get()
+      if (state.isLoading || state.isSending) {
+        return
+      }
+      if (state.activeConversation && state.activeConversation.messages.length === 0) {
+        return
+      }
+
+      set({ isLoading: true, error: null })
+      try {
+        const conversation = await createConversation()
+        set((current) => ({
+          conversations: recentFirst([
+            summaryFromConversation(conversation),
+            ...current.conversations,
+          ]).slice(0, maxConversations),
+          activeConversation: conversation,
+        }))
+      } catch (error) {
+        set({ error: getErrorMessage(error) })
+      } finally {
+        set({ isLoading: false })
+      }
+    },
+    selectConversation: async (conversationId) => {
+      const state = get()
+      if (
+        state.isLoading ||
+        state.isSending ||
+        state.activeConversation?.id === conversationId ||
+        !state.conversations.some((conversation) => conversation.id === conversationId)
+      ) {
+        return
+      }
+
+      set({ isLoading: true, error: null })
+      try {
+        const conversation = await getConversation(conversationId)
+        set({ activeConversation: conversation })
+      } catch (error) {
+        set({ error: getErrorMessage(error) })
+      } finally {
+        set({ isLoading: false })
+      }
+    },
+    deleteConversation: async (conversationId) => {
+      const state = get()
+      if (
+        state.isLoading ||
+        state.isSending ||
+        !state.conversations.some((conversation) => conversation.id === conversationId)
+      ) {
+        return
+      }
+
+      set({ isLoading: true, error: null })
+      try {
+        await deleteConversation(conversationId)
+        const remaining = get().conversations.filter((conversation) => conversation.id !== conversationId)
+        if (get().activeConversation?.id !== conversationId) {
+          set({ conversations: remaining })
+          return
+        }
+
+        if (remaining.length === 0) {
+          const conversation = await createConversation()
+          set({
+            conversations: [summaryFromConversation(conversation)],
+            activeConversation: conversation,
+          })
+          return
+        }
+
+        const conversation = await getConversation(remaining[0].id)
+        set({ conversations: remaining, activeConversation: conversation })
+      } catch (error) {
+        set({ error: getErrorMessage(error) })
+      } finally {
+        set({ isLoading: false })
+      }
+    },
+    sendMessage: async (message, documents) => {
+      const trimmedMessage = message.trim()
+      const state = get()
+      const conversation = state.activeConversation
+      if (!trimmedMessage || state.isLoading || state.isSending || !conversation) {
+        return
+      }
+
+      const userMessage = createMessage(
+        'user',
+        trimmedMessage,
+        documents.map((document) => document.name),
+      )
+      const assistantMessage = createMessage('assistant', '')
+      const updatedConversation: ChatConversation = {
+        ...conversation,
+        title: conversation.messages.length === 0 ? titleFromMessage(trimmedMessage) : conversation.title,
+        updatedAt: userMessage.createdAt ?? new Date().toISOString(),
+        messages: [...conversation.messages, userMessage],
+      }
+      const updatedSummaries = recentFirst([
+        summaryFromConversation(updatedConversation),
+        ...state.conversations.filter((item) => item.id !== conversation.id),
+      ])
+
+      set({
+        conversations: updatedSummaries,
+        activeConversation: updatedConversation,
+        streamingConversationId: conversation.id,
+        streamingMessage: assistantMessage,
+        isSending: true,
+        statusMessage: documents.length > 0 ? 'Reading your documents...' : 'Thinking...',
+        error: null,
+      })
+
+      try {
+        const response = await streamChatMessage(conversation.id, trimmedMessage, documents, {
+          onChunk: (chunk) => {
+            set((current) => {
+              if (current.streamingMessage?.id !== assistantMessage.id) {
+                return current
+              }
+              return {
+                statusMessage: null,
+                streamingMessage: {
+                  ...current.streamingMessage,
+                  content: current.streamingMessage.content + chunk,
+                },
+              }
+            })
+          },
+          onStatus: (statusMessage) => set({ statusMessage }),
+        })
+
+        const completedMessage: ChatMessage = {
+          ...assistantMessage,
+          content: response.reply,
+          references: response.references,
+        }
+        set((current) => {
+          const active = current.activeConversation
+          if (!active || active.id !== conversation.id) {
+            return { streamingMessage: null, error: null }
+          }
+          const updated: ChatConversation = {
+            ...active,
+            updatedAt: completedMessage.createdAt ?? new Date().toISOString(),
+            messages: [...active.messages, completedMessage],
+          }
+          return {
+            conversations: recentFirst([
+              summaryFromConversation(updated),
+              ...current.conversations.filter((item) => item.id !== updated.id),
+            ]),
+            activeConversation: updated,
+            streamingMessage: null,
+            error: null,
+          }
+        })
+      } catch (error) {
+        set((current) => {
+          const partialMessage = current.streamingMessage
+          const active = current.activeConversation
+          if (
+            !partialMessage ||
+            partialMessage.content.trim() === '' ||
+            !active ||
+            active.id !== conversation.id
+          ) {
+            return { streamingMessage: null, error: getErrorMessage(error) }
+          }
+          const incompleteMessage = { ...partialMessage, incomplete: true }
+          const updated: ChatConversation = {
+            ...active,
+            updatedAt: incompleteMessage.createdAt ?? new Date().toISOString(),
+            messages: [...active.messages, incompleteMessage],
+          }
+          return {
+            conversations: recentFirst([
+              summaryFromConversation(updated),
+              ...current.conversations.filter((item) => item.id !== updated.id),
+            ]),
+            activeConversation: updated,
+            streamingMessage: null,
+            error: getErrorMessage(error),
+          }
+        })
+      } finally {
+        set({
+          isSending: false,
+          statusMessage: null,
+          streamingConversationId: null,
+        })
+      }
+    },
+    reset: () =>
+      set({
+        conversations: [],
+        activeConversation: null,
+        streamingConversationId: null,
+        streamingMessage: null,
+        isInitialized: false,
+        isLoading: false,
+        isSending: false,
+        statusMessage: null,
+        error: null,
+      }),
+    dismissError: () => set({ error: null }),
+  }
+})

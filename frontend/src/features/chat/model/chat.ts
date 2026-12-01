@@ -1,0 +1,37 @@
+export interface ChatResponse {
+  reply: string
+  references: ChatReference[]
+}
+
+export interface ChatReference {
+  id: string
+  name: string
+  location: string
+}
+
+export type ChatRole = 'user' | 'assistant'
+
+export interface ChatConversationSummary {
+  id: string
+  title: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ChatConversation extends ChatConversationSummary {
+  messages: ChatMessage[]
+}
+
+export interface ChatConversationsResponse {
+  conversations: ChatConversationSummary[]
+}
+
+export interface ChatMessage {
+  id: string
+  role: ChatRole
+  content: string
+  createdAt?: string
+  attachments?: string[]
+  references?: ChatReference[]
+  incomplete?: boolean
+}
