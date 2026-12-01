@@ -12,7 +12,7 @@ import (
 	applicationauth "ai-chat-box/internal/application/auth"
 	"ai-chat-box/internal/application/chat"
 	applicationconversation "ai-chat-box/internal/application/conversation"
-	applicationdocument "ai-chat-box/internal/application/document"
+	applicationrag "ai-chat-box/internal/application/rag"
 	"ai-chat-box/internal/config"
 	infrastructuredocument "ai-chat-box/internal/infrastructure/document"
 	"ai-chat-box/internal/infrastructure/gemini"
@@ -51,11 +51,17 @@ func run() error {
 		cfg.LLMConfig.GeminiAPIKey,
 		cfg.LLMConfig.GeminiModel,
 		cfg.LLMConfig.Timeout,
+		cfg.LLMConfig.GeminiEmbeddingModel,
 	)
-	documentService := applicationdocument.NewService(infrastructuredocument.NewExtractor())
+	documentExtractor := infrastructuredocument.NewExtractor()
+	ragService := applicationrag.NewService(
+		generator,
+		documentExtractor,
+		postgres.NewVectorStore(database),
+	)
 	authService := applicationauth.NewService(postgres.NewAuthRepository(database))
 	conversationService := applicationconversation.NewService(postgres.NewConversationRepository(database))
-	chatService := chat.NewService(generator, cfg.LLMConfig.SystemPrompt, documentService, conversationService)
+	chatService := chat.NewService(generator, cfg.LLMConfig.SystemPrompt, ragService, conversationService)
 	authHandler := httpapi.NewAuthHandler(authService, logger, cfg.AuthCookieSecure)
 	chatHandler := httpapi.NewChatHandler(chatService, logger)
 	conversationHandler := httpapi.NewConversationHandler(conversationService, chatService, logger)

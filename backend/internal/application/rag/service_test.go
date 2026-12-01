@@ -1,0 +1,129 @@
+package rag
+
+import (
+	"context"
+	"sort"
+	"testing"
+
+	"ai-chat-box/internal/domain/document"
+)
+
+type fakeEmbedder struct{}
+
+func (fakeEmbedder) Embed(context.Context, string) ([]float32, error) {
+	return nil, nil
+}
+
+func (fakeEmbedder) EmbedQuery(context.Context, string) ([]float32, error) {
+	return []float32{1, 0}, nil
+}
+
+func (fakeEmbedder) EmbedBatch(_ context.Context, texts []string) ([][]float32, error) {
+	vectors := make([][]float32, len(texts))
+	for index, text := range texts {
+		if text == "authentication details" {
+			vectors[index] = []float32{1, 0}
+		} else {
+			vectors[index] = []float32{0, 1}
+		}
+	}
+	return vectors, nil
+}
+
+type fakeExtractor struct{}
+
+func (fakeExtractor) Extract(context.Context, document.Upload) ([]document.Excerpt, error) {
+	return []document.Excerpt{{
+		Location: "page 1",
+		Text:     "authentication details",
+	}}, nil
+}
+
+type fakeVectorStore struct {
+	chunksByOwner map[string][]document.VectorChunk
+}
+
+func (store *fakeVectorStore) StoreChunks(
+	_ context.Context,
+	owner string,
+	chunks []document.VectorChunk,
+) error {
+	if store.chunksByOwner == nil {
+		store.chunksByOwner = make(map[string][]document.VectorChunk)
+	}
+	store.chunksByOwner[owner] = append(store.chunksByOwner[owner], chunks...)
+	return nil
+}
+
+func (store *fakeVectorStore) SearchChunks(
+	_ context.Context,
+	owner string,
+	query []float32,
+	limit int,
+) ([]document.VectorChunk, error) {
+	chunks := append([]document.VectorChunk(nil), store.chunksByOwner[owner]...)
+	for index := range chunks {
+		chunks[index].Score = cosineSimilarity(query, chunks[index].Embedding)
+	}
+	sort.SliceStable(chunks, func(left, right int) bool {
+		return chunks[left].Score > chunks[right].Score
+	})
+	if len(chunks) > limit {
+		chunks = chunks[:limit]
+	}
+	return chunks, nil
+}
+
+func TestProcessRetrievesRelevantChunk(t *testing.T) {
+	service := NewService(fakeEmbedder{}, fakeExtractor{}, nil)
+
+	sources, err := service.Process(
+		context.Background(),
+		"",
+		"How does authentication work?",
+		[]document.Upload{{Name: "guide.txt", Content: []byte("test")}},
+	)
+	if err != nil {
+		t.Fatalf("Process returned error: %v", err)
+	}
+	if len(sources) != 1 {
+		t.Fatalf("expected one source, got %d", len(sources))
+	}
+	if sources[0].Name != "guide.txt" ||
+		sources[0].Location != "page 1" ||
+		sources[0].Text != "authentication details" {
+		t.Fatalf("unexpected source: %+v", sources[0])
+	}
+}
+
+func TestProcessRetrievesPriorUserDocumentsWithoutUploads(t *testing.T) {
+	store := &fakeVectorStore{}
+	service := NewService(fakeEmbedder{}, fakeExtractor{}, store)
+	ctx := context.Background()
+
+	_, err := service.Process(
+		ctx,
+		"user-1",
+		"How does authentication work?",
+		[]document.Upload{{Name: "guide.txt", Content: []byte("test")}},
+	)
+	if err != nil {
+		t.Fatalf("Process upload returned error: %v", err)
+	}
+
+	sources, err := service.Process(ctx, "user-1", "How does authentication work?", nil)
+	if err != nil {
+		t.Fatalf("Process retrieval returned error: %v", err)
+	}
+	if len(sources) != 1 || sources[0].Name != "guide.txt" {
+		t.Fatalf("expected the previously uploaded document, got %+v", sources)
+	}
+
+	otherUserSources, err := service.Process(ctx, "user-2", "How does authentication work?", nil)
+	if err != nil {
+		t.Fatalf("Process for another user returned error: %v", err)
+	}
+	if len(otherUserSources) != 0 {
+		t.Fatalf("expected no cross-user documents, got %+v", otherUserSources)
+	}
+}

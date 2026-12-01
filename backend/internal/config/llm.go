@@ -162,10 +162,11 @@ Never invent source IDs or citations.
 Only cite information that is actually supported by the supplied context.`
 
 type LLMConfig struct {
-	GeminiAPIKey string
-	GeminiModel  string
-	SystemPrompt string
-	Timeout      time.Duration
+	GeminiAPIKey         string
+	GeminiModel          string
+	GeminiEmbeddingModel string
+	SystemPrompt         string
+	Timeout              time.Duration
 }
 
 func loadLLMConfig() (LLMConfig, error) {
@@ -178,6 +179,10 @@ func loadLLMConfig() (LLMConfig, error) {
 	if model == "" {
 		return LLMConfig{}, errors.New("GEMINI_MODEL is required")
 	}
+	embeddingModel := os.Getenv("GEMINI_EMBEDDING_MODEL")
+	if embeddingModel == "" {
+		embeddingModel = "gemini-embedding-001"
+	}
 
 	timeout := defaultLLMTimeout
 	if value := os.Getenv("LLM_TIMEOUT_SECONDS"); value != "" {
@@ -189,9 +194,10 @@ func loadLLMConfig() (LLMConfig, error) {
 	}
 
 	return LLMConfig{
-		GeminiAPIKey: apiKey,
-		GeminiModel:  model,
-		SystemPrompt: defaultSystemPrompt,
-		Timeout:      timeout,
+		GeminiAPIKey:         apiKey,
+		GeminiModel:          model,
+		GeminiEmbeddingModel: embeddingModel,
+		SystemPrompt:         defaultSystemPrompt,
+		Timeout:              timeout,
 	}, nil
 }

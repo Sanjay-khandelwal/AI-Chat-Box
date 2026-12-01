@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	conversationdomain "ai-chat-box/internal/domain/conversation"
@@ -20,7 +21,7 @@ type Service interface {
 }
 
 type documentContext interface {
-	Process(context.Context, []document.Upload) ([]document.Source, error)
+	Process(context.Context, string, string, []document.Upload) ([]document.Source, error)
 }
 
 type conversationStore interface {
@@ -57,7 +58,7 @@ func NewService(
 }
 
 func (service *service) Send(ctx context.Context, prompt llm.Prompt, uploads []document.Upload) (llm.Response, error) {
-	prompt, sources, err := service.preparePrompt(ctx, prompt, uploads)
+	prompt, sources, err := service.preparePrompt(ctx, "", prompt, uploads)
 	if err != nil {
 		return llm.Response{}, err
 	}
@@ -70,7 +71,7 @@ func (service *service) Stream(
 	uploads []document.Upload,
 	onChunk func(string) error,
 ) (llm.Response, error) {
-	prompt, sources, err := service.preparePrompt(ctx, prompt, uploads)
+	prompt, sources, err := service.preparePrompt(ctx, "", prompt, uploads)
 	if err != nil {
 		return llm.Response{}, err
 	}
@@ -142,7 +143,7 @@ func (service *service) prepareConversationPrompt(
 		return llm.Prompt{}, nil, conversationdomain.Message{}, conversationdomain.ErrMessageLimit
 	}
 	prompt.History = historyFromMessages(conversation.Messages)
-	prompt, sources, err := service.preparePrompt(ctx, prompt, uploads)
+	prompt, sources, err := service.preparePrompt(ctx, userID, prompt, uploads)
 	if err != nil {
 		return llm.Prompt{}, nil, conversationdomain.Message{}, err
 	}
@@ -210,6 +211,7 @@ func (service *service) streamPrepared(
 
 func (service *service) preparePrompt(
 	ctx context.Context,
+	userID string,
 	prompt llm.Prompt,
 	uploads []document.Upload,
 ) (llm.Prompt, []llm.Source, error) {
@@ -220,27 +222,52 @@ func (service *service) preparePrompt(
 	prompt.SystemInstruction = service.systemPrompt
 
 	var sources []llm.Source
-	if len(uploads) > 0 {
+	if len(uploads) > 0 || userID != "" {
+		if ragDebugEnabled() {
+			uploadBytes := 0
+			for _, upload := range uploads {
+				uploadBytes += len(upload.Content)
+			}
+			fmt.Printf("[RAG DEBUG] before retrieval: question_bytes=%d uploads=%d uploaded_file_bytes=%d\n",
+				len(prompt.Text), len(uploads), uploadBytes)
+		}
 		if service.documentContext == nil {
-			return llm.Prompt{}, nil, errors.New("document context service is not configured")
+			if len(uploads) > 0 {
+				return llm.Prompt{}, nil, errors.New("document context service is not configured")
+			}
+		} else {
+			documentSources, err := service.documentContext.Process(ctx, userID, prompt.Text, uploads)
+			if err != nil {
+				return llm.Prompt{}, nil, fmt.Errorf("process document context: %w", err)
+			}
+			sources = make([]llm.Source, 0, len(documentSources))
+			for _, source := range documentSources {
+				sources = append(sources, llm.Source{
+					ID:       source.ID,
+					Name:     source.Name,
+					Location: source.Location,
+					Text:     source.Text,
+				})
+			}
+			if len(sources) > 0 {
+				prompt.Sources = sources
+				prompt.Text = addDocumentContext(prompt.Text, sources)
+			}
+			if ragDebugEnabled() {
+				contextBytes := 0
+				for _, source := range sources {
+					contextBytes += len(source.Text)
+				}
+				fmt.Printf("[RAG DEBUG] after retrieval: sources=%d retrieved_context_bytes=%d prompt_text_bytes=%d\n",
+					len(sources), contextBytes, len(prompt.Text))
+			}
 		}
-		documentSources, err := service.documentContext.Process(ctx, uploads)
-		if err != nil {
-			return llm.Prompt{}, nil, fmt.Errorf("process document context: %w", err)
-		}
-		sources = make([]llm.Source, 0, len(documentSources))
-		for _, source := range documentSources {
-			sources = append(sources, llm.Source{
-				ID:       source.ID,
-				Name:     source.Name,
-				Location: source.Location,
-				Text:     source.Text,
-			})
-		}
-		prompt.Sources = sources
-		prompt.Text = addDocumentContext(prompt.Text, sources)
 	}
 	return prompt, sources, nil
+}
+
+func ragDebugEnabled() bool {
+	return os.Getenv("RAG_DEBUG") == "true"
 }
 
 func citedReferences(reply string, sources []llm.Source) []llm.Reference {

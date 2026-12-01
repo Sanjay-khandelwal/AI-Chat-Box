@@ -9,9 +9,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
+	"os"
 	"strings"
-	"time"
 
 	"ai-chat-box/internal/domain/llm"
 )
@@ -19,27 +18,8 @@ import (
 const maxGeminiResponseBytes = 1 << 20
 const maxGeminiErrorBytes = 4 << 10
 
-type GeminiClient struct {
-	apiKey     string
-	httpClient *http.Client
-	endpoint   string
-	streamURL  string
-}
-
 var _ llm.Responder = (*GeminiClient)(nil)
 var _ llm.Streamer = (*GeminiClient)(nil)
-
-func NewGeminiClient(apiKey, model string, timeout time.Duration) *GeminiClient {
-	modelEndpoint := "https://generativelanguage.googleapis.com/v1beta/models/" + url.PathEscape(model)
-	return &GeminiClient{
-		apiKey: apiKey,
-		httpClient: &http.Client{
-			Timeout: timeout,
-		},
-		endpoint:  modelEndpoint + ":generateContent",
-		streamURL: modelEndpoint + ":streamGenerateContent?alt=sse",
-	}
-}
 
 func (client *GeminiClient) Respond(ctx context.Context, prompt llm.Prompt) (llm.Response, error) {
 	request, err := client.newRequest(ctx, client.endpoint, prompt)
@@ -199,6 +179,26 @@ func (client *GeminiClient) newRequest(ctx context.Context, endpoint string, pro
 	requestBody, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("encode Gemini request: %w", err)
+	}
+	if os.Getenv("RAG_DEBUG") == "true" {
+		historyBytes := 0
+		for _, message := range prompt.History {
+			historyBytes += len(message.Content)
+		}
+		sourceBytes := 0
+		for _, source := range prompt.Sources {
+			sourceBytes += len(source.Text)
+		}
+		fmt.Printf("[RAG DEBUG] Gemini API request: json_payload_bytes=%d prompt_text_bytes=%d system_instruction_bytes=%d history_messages=%d history_text_bytes=%d sources=%d source_text_bytes=%d\n",
+			len(requestBody),
+			len(prompt.Text),
+			len(prompt.SystemInstruction),
+			len(prompt.History),
+			historyBytes,
+			len(prompt.Sources),
+			sourceBytes,
+		)
+		fmt.Println("[RAG DEBUG] exact prompt text sent to Gemini:\n" + prompt.Text)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(requestBody))
 	if err != nil {

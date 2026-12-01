@@ -34,3 +34,17 @@ type Source struct {
 type Extractor interface {
 	Extract(context.Context, Upload) ([]Excerpt, error)
 }
+
+type VectorChunk struct {
+	DocumentName string
+	Location     string
+	Index        int
+	Text         string
+	Embedding    []float32
+	Score        float64
+}
+
+type VectorStore interface {
+	StoreChunks(context.Context, string, []VectorChunk) error
+	SearchChunks(context.Context, string, []float32, int) ([]VectorChunk, error)
+}

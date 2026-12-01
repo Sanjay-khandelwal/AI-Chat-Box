@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ai_chat_box
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-postgres-password}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - ai-chat-box-postgres-pg17:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ai_chat_box"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  ai-chat-box-postgres-pg17:
