@@ -14,6 +14,7 @@ import (
 	authdomain "ai-chat-box/internal/domain/auth"
 	conversationdomain "ai-chat-box/internal/domain/conversation"
 	"ai-chat-box/internal/domain/llm"
+	usagedomain "ai-chat-box/internal/domain/usage"
 )
 
 func TestMigratePostgres(t *testing.T) {
@@ -38,7 +39,10 @@ func TestMigratePostgres(t *testing.T) {
 		t.Fatalf("rerun migrations: %v", err)
 	}
 
-	for _, table := range []string{"users", "sessions", "conversations", "messages"} {
+	for _, table := range []string{
+		"users", "sessions", "conversations", "messages",
+		"credit_periods", "credit_reservations", "credit_usage",
+	} {
 		var exists bool
 		err := database.QueryRowContext(ctx, `
 			SELECT EXISTS (
@@ -72,6 +76,19 @@ func TestMigratePostgres(t *testing.T) {
 	}
 	if user.ID == "" {
 		t.Fatal("PostgreSQL did not generate the user UUID")
+	}
+	var initialAllowance, initialUsed, initialReserved int64
+	if err := database.QueryRowContext(ctx, `
+		SELECT allowance_units, used_units, reserved_units
+		FROM credit_periods
+		WHERE user_id = $1 AND period_start = $2`,
+		user.ID, monthStart(now),
+	).Scan(&initialAllowance, &initialUsed, &initialReserved); err != nil {
+		t.Fatalf("load registration credit grant: %v", err)
+	}
+	if initialAllowance != monthlyAllowance || initialUsed != 0 || initialReserved != 0 {
+		t.Fatalf("unexpected registration credit grant: allowance=%d used=%d reserved=%d",
+			initialAllowance, initialUsed, initialReserved)
 	}
 	foundUser, err := authRepository.FindUserByEmail(ctx, user.Email)
 	if err != nil || foundUser.ID != user.ID {
@@ -205,6 +222,48 @@ func TestMigratePostgres(t *testing.T) {
 	if len(otherUserConversations) != 0 {
 		t.Fatalf("second user sees %d conversations, want none", len(otherUserConversations))
 	}
+	usageRepository := NewUsageRepository(database)
+	usageSummary, err := usageRepository.Summary(ctx, user.ID, now)
+	if err != nil {
+		t.Fatalf("load initial credit balance: %v", err)
+	}
+	if usageSummary.Allowance != 50 || usageSummary.Remaining != 50 {
+		t.Fatalf("initial credit balance = %+v, want 50 credits", usageSummary)
+	}
+	reservation, err := usageRepository.Reserve(ctx, user.ID, 900, 100, now)
+	if err != nil {
+		t.Fatalf("reserve credits: %v", err)
+	}
+	if err := usageRepository.Settle(ctx, reservation, 900, 100, "test-model"); err != nil {
+		t.Fatalf("settle credits: %v", err)
+	}
+	usageSummary, err = usageRepository.Summary(ctx, user.ID, now)
+	if err != nil {
+		t.Fatalf("load charged usage summary: %v", err)
+	}
+	if usageSummary.Used != 0.1 || usageSummary.Remaining != 49.9 ||
+		usageSummary.InputTokens != 900 || usageSummary.OutputTokens != 100 ||
+		len(usageSummary.Entries) != 1 {
+		t.Fatalf("unexpected charged usage summary: %+v", usageSummary)
+	}
+	if _, err := usageRepository.Reserve(ctx, user.ID, 499001, 0, now); !errors.Is(err, usagedomain.ErrInsufficientCredits) {
+		t.Fatalf("over-limit reservation error = %v, want %v", err, usagedomain.ErrInsufficientCredits)
+	}
+	nextMonth, err := usageRepository.Summary(ctx, user.ID, now.AddDate(0, 1, 0))
+	if err != nil {
+		t.Fatalf("load next month's credits: %v", err)
+	}
+	if nextMonth.Allowance != 50 || nextMonth.Used != 0 || nextMonth.Remaining != 50 {
+		t.Fatalf("unexpected next month's credit balance: %+v", nextMonth)
+	}
+	otherUserUsage, err := usageRepository.Summary(ctx, otherUser.ID, now)
+	if err != nil {
+		t.Fatalf("load second user's credits: %v", err)
+	}
+	if otherUserUsage.Remaining != 50 || otherUserUsage.Used != 0 {
+		t.Fatalf("credit usage was not isolated per user: %+v", otherUserUsage)
+	}
+
 	if _, err := conversationRepository.Get(ctx, otherUser.ID, newestConversationID); !errors.Is(err, conversationdomain.ErrNotFound) {
 		t.Fatalf("cross-user get error = %v, want %v", err, conversationdomain.ErrNotFound)
 	}

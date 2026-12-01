@@ -11,10 +11,6 @@ import (
 
 type fakeEmbedder struct{}
 
-func (fakeEmbedder) Embed(context.Context, string) ([]float32, error) {
-	return nil, nil
-}
-
 func (fakeEmbedder) EmbedQuery(context.Context, string) ([]float32, error) {
 	return []float32{1, 0}, nil
 }
@@ -29,6 +25,10 @@ func (fakeEmbedder) EmbedBatch(_ context.Context, texts []string) ([][]float32, 
 		}
 	}
 	return vectors, nil
+}
+
+func (fakeEmbedder) CountEmbeddingTokens(_ context.Context, texts []string) (int64, error) {
+	return int64(len(texts)), nil
 }
 
 type fakeExtractor struct{}
@@ -77,7 +77,7 @@ func (store *fakeVectorStore) SearchChunks(
 }
 
 func TestProcessRetrievesRelevantChunk(t *testing.T) {
-	service := NewService(fakeEmbedder{}, fakeExtractor{}, nil)
+	service := NewService(fakeEmbedder{}, fakeExtractor{}, nil, nil)
 
 	sources, err := service.Process(
 		context.Background(),
@@ -100,7 +100,7 @@ func TestProcessRetrievesRelevantChunk(t *testing.T) {
 
 func TestProcessRetrievesPriorOwnerDocumentsWithoutUploads(t *testing.T) {
 	store := &fakeVectorStore{}
-	service := NewService(fakeEmbedder{}, fakeExtractor{}, store)
+	service := NewService(fakeEmbedder{}, fakeExtractor{}, store, nil)
 	ctx := context.Background()
 
 	_, err := service.Process(

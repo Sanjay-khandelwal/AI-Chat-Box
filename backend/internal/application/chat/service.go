@@ -7,16 +7,18 @@ import (
 	"os"
 	"strings"
 
+	applicationusage "ai-chat-box/internal/application/usage"
 	conversationdomain "ai-chat-box/internal/domain/conversation"
 	"ai-chat-box/internal/domain/document"
 	"ai-chat-box/internal/domain/llm"
+	usagedomain "ai-chat-box/internal/domain/usage"
 )
 
 var ErrEmptyMessage = errors.New("message cannot be empty")
 
 type Service interface {
-	Send(context.Context, llm.Prompt, []document.Upload) (llm.Response, error)
-	Stream(context.Context, llm.Prompt, []document.Upload, func(string) error) (llm.Response, error)
+	Send(context.Context, string, llm.Prompt, []document.Upload) (llm.Response, error)
+	Stream(context.Context, string, llm.Prompt, []document.Upload, func(string) error) (llm.Response, error)
 	StreamInConversation(context.Context, string, string, llm.Prompt, []document.Upload, func(string) error) (llm.Response, error)
 }
 
@@ -39,6 +41,9 @@ type service struct {
 	systemPrompt    string
 	documentContext documentContext
 	conversations   conversationStore
+	usage           applicationusage.Service
+	tokenCounter    llm.TokenCounter
+	model           string
 }
 
 var _ Service = (*service)(nil)
@@ -48,34 +53,48 @@ func NewService(
 	systemPrompt string,
 	documentContext documentContext,
 	conversations conversationStore,
+	usageService applicationusage.Service,
+	model string,
 ) Service {
-	return &service{
+	current := &service{
 		responder:       responder,
 		systemPrompt:    systemPrompt,
 		documentContext: documentContext,
 		conversations:   conversations,
+		usage:           usageService,
+		model:           model,
 	}
+	if counter, ok := responder.(llm.TokenCounter); ok {
+		current.tokenCounter = counter
+	}
+	return current
 }
 
-func (service *service) Send(ctx context.Context, prompt llm.Prompt, uploads []document.Upload) (llm.Response, error) {
-	prompt, sources, err := service.preparePrompt(ctx, "", prompt, uploads)
+func (service *service) Send(
+	ctx context.Context,
+	userID string,
+	prompt llm.Prompt,
+	uploads []document.Upload,
+) (llm.Response, error) {
+	prompt, sources, err := service.preparePrompt(ctx, userID, prompt, uploads)
 	if err != nil {
 		return llm.Response{}, err
 	}
-	return service.generate(ctx, prompt, sources)
+	return service.generate(ctx, userID, prompt, sources)
 }
 
 func (service *service) Stream(
 	ctx context.Context,
+	userID string,
 	prompt llm.Prompt,
 	uploads []document.Upload,
 	onChunk func(string) error,
 ) (llm.Response, error) {
-	prompt, sources, err := service.preparePrompt(ctx, "", prompt, uploads)
+	prompt, sources, err := service.preparePrompt(ctx, userID, prompt, uploads)
 	if err != nil {
 		return llm.Response{}, err
 	}
-	return service.streamPrepared(ctx, prompt, sources, onChunk)
+	return service.stream(ctx, userID, prompt, sources, onChunk)
 }
 
 func (service *service) StreamInConversation(
@@ -90,20 +109,25 @@ func (service *service) StreamInConversation(
 	if err != nil {
 		return llm.Response{}, err
 	}
+	reservation, inputTokens, err := service.reserveGeneration(ctx, userID, prompt)
+	if err != nil {
+		return llm.Response{}, err
+	}
 	if err := service.conversations.AddMessage(ctx, userID, conversationID, message); err != nil {
+		if releaseErr := service.releaseReservation(ctx, reservation); releaseErr != nil {
+			return llm.Response{}, errors.Join(fmt.Errorf("store user message: %w", err), releaseErr)
+		}
 		return llm.Response{}, fmt.Errorf("store user message: %w", err)
 	}
 
-	var partial strings.Builder
-	response, streamErr := service.streamPrepared(ctx, prompt, sources, func(text string) error {
-		partial.WriteString(text)
-		return onChunk(text)
-	})
+	response, partial, streamErr := service.streamReserved(
+		ctx, reservation, inputTokens, prompt, sources, onChunk,
+	)
 	if streamErr != nil {
-		if partial.Len() > 0 {
+		if partial != "" {
 			if storeErr := service.conversations.AddMessage(ctx, userID, conversationID, conversationdomain.Message{
 				Role:       conversationdomain.AssistantRole,
-				Content:    partial.String(),
+				Content:    partial,
 				Incomplete: true,
 			}); storeErr != nil {
 				return llm.Response{}, errors.Join(streamErr, fmt.Errorf("store partial assistant message: %w", storeErr))
@@ -182,13 +206,139 @@ func historyFromMessages(messages []conversationdomain.Message) []llm.Message {
 	return history
 }
 
-func (service *service) generate(ctx context.Context, prompt llm.Prompt, sources []llm.Source) (llm.Response, error) {
+func (service *service) generate(
+	ctx context.Context,
+	userID string,
+	prompt llm.Prompt,
+	sources []llm.Source,
+) (llm.Response, error) {
+	reservation, inputTokens, err := service.reserveGeneration(ctx, userID, prompt)
+	if err != nil {
+		return llm.Response{}, err
+	}
 	response, err := service.responder.Respond(ctx, prompt)
 	if err != nil {
+		if releaseErr := service.releaseReservation(ctx, reservation); releaseErr != nil {
+			return llm.Response{}, errors.Join(fmt.Errorf("generate chat reply: %w", err), releaseErr)
+		}
 		return llm.Response{}, fmt.Errorf("generate chat reply: %w", err)
 	}
 	response.References = citedReferences(response.Text, sources)
+	if err := service.settleGeneration(ctx, reservation, inputTokens, response.Usage, response.Text); err != nil {
+		return llm.Response{}, err
+	}
 	return response, nil
+}
+
+func (service *service) stream(
+	ctx context.Context,
+	userID string,
+	prompt llm.Prompt,
+	sources []llm.Source,
+	onChunk func(string) error,
+) (llm.Response, error) {
+	reservation, inputTokens, err := service.reserveGeneration(ctx, userID, prompt)
+	if err != nil {
+		return llm.Response{}, err
+	}
+	response, _, err := service.streamReserved(
+		ctx, reservation, inputTokens, prompt, sources, onChunk,
+	)
+	return response, err
+}
+
+func (service *service) streamReserved(
+	ctx context.Context,
+	reservation usagedomain.Reservation,
+	inputTokens int64,
+	prompt llm.Prompt,
+	sources []llm.Source,
+	onChunk func(string) error,
+) (llm.Response, string, error) {
+	var partial strings.Builder
+	response, streamErr := service.streamPrepared(ctx, prompt, sources, func(text string) error {
+		partial.WriteString(text)
+		return onChunk(text)
+	})
+	if streamErr != nil {
+		if partial.Len() == 0 {
+			if releaseErr := service.releaseReservation(ctx, reservation); releaseErr != nil {
+				streamErr = errors.Join(streamErr, releaseErr)
+			}
+		} else if settleErr := service.settleGeneration(
+			ctx, reservation, inputTokens, response.Usage, partial.String(),
+		); settleErr != nil {
+			streamErr = errors.Join(streamErr, settleErr)
+		}
+		return llm.Response{}, partial.String(), streamErr
+	}
+	if err := service.settleGeneration(ctx, reservation, inputTokens, response.Usage, response.Text); err != nil {
+		return llm.Response{}, partial.String(), err
+	}
+	return response, partial.String(), nil
+}
+
+func (service *service) reserveGeneration(
+	ctx context.Context,
+	userID string,
+	prompt llm.Prompt,
+) (usagedomain.Reservation, int64, error) {
+	if userID == "" || service.usage == nil {
+		return usagedomain.Reservation{}, 0, nil
+	}
+	if service.tokenCounter == nil {
+		return usagedomain.Reservation{}, 0, errors.New("Gemini token counting is not configured")
+	}
+	inputTokens, err := service.tokenCounter.CountPromptTokens(ctx, prompt)
+	if err != nil {
+		return usagedomain.Reservation{}, 0, fmt.Errorf("count Gemini prompt tokens: %w", err)
+	}
+	reservation, err := service.usage.Reserve(ctx, userID, inputTokens, usagedomain.MaxOutputTokens)
+	if err != nil {
+		return usagedomain.Reservation{}, 0, err
+	}
+	return reservation, inputTokens, nil
+}
+
+func (service *service) settleGeneration(
+	ctx context.Context,
+	reservation usagedomain.Reservation,
+	inputTokens int64,
+	reported llm.TokenUsage,
+	text string,
+) error {
+	if reservation.ID == "" {
+		return nil
+	}
+	if reported.InputTokens > 0 {
+		inputTokens = reported.InputTokens
+	}
+	outputTokens := reported.OutputTokens
+	if outputTokens == 0 && text != "" {
+		var err error
+		outputTokens, err = service.tokenCounter.CountOutputTokens(ctx, text)
+		if err != nil {
+			countErr := fmt.Errorf("count Gemini response tokens: %w", err)
+			if releaseErr := service.releaseReservation(ctx, reservation); releaseErr != nil {
+				return errors.Join(countErr, releaseErr)
+			}
+			return countErr
+		}
+	}
+	if err := service.usage.Settle(ctx, reservation, inputTokens, outputTokens, service.model); err != nil {
+		if releaseErr := service.releaseReservation(ctx, reservation); releaseErr != nil {
+			return errors.Join(err, releaseErr)
+		}
+		return err
+	}
+	return nil
+}
+
+func (service *service) releaseReservation(ctx context.Context, reservation usagedomain.Reservation) error {
+	if reservation.ID == "" {
+		return nil
+	}
+	return service.usage.Release(ctx, reservation)
 }
 
 func (service *service) streamPrepared(

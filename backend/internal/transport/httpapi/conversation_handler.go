@@ -160,6 +160,9 @@ func (handler *ConversationHandler) writeConversationError(c *gin.Context, opera
 }
 
 func conversationStreamError(err error) (string, int) {
+	if status, message, ok := chatErrorResponse(err); ok {
+		return message, status
+	}
 	switch {
 	case errors.Is(err, conversationdomain.ErrNotFound):
 		return "conversation not found", http.StatusNotFound
@@ -167,11 +170,8 @@ func conversationStreamError(err error) (string, int) {
 		return "this conversation has reached its message limit", http.StatusConflict
 	case errors.Is(err, conversationdomain.ErrMessageTooLarge):
 		return "conversation message exceeds the supported size", http.StatusRequestEntityTooLarge
-	case errors.Is(err, conversationdomain.ErrInvalidMessage), errors.Is(err, chat.ErrEmptyMessage):
+	case errors.Is(err, conversationdomain.ErrInvalidMessage):
 		return "message cannot be empty", http.StatusBadRequest
-	}
-	if status, message, ok := documentErrorResponse(err); ok {
-		return message, status
 	}
 	return "LLM request failed", http.StatusBadGateway
 }

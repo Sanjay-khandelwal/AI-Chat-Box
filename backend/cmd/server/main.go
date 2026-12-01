@@ -13,6 +13,7 @@ import (
 	"ai-chat-box/internal/application/chat"
 	applicationconversation "ai-chat-box/internal/application/conversation"
 	applicationrag "ai-chat-box/internal/application/rag"
+	applicationusage "ai-chat-box/internal/application/usage"
 	"ai-chat-box/internal/config"
 	infrastructuredocument "ai-chat-box/internal/infrastructure/document"
 	"ai-chat-box/internal/infrastructure/gemini"
@@ -53,23 +54,34 @@ func run() error {
 		cfg.LLMConfig.Timeout,
 		cfg.LLMConfig.GeminiEmbeddingModel,
 	)
+	usageService := applicationusage.NewService(postgres.NewUsageRepository(database))
 	documentExtractor := infrastructuredocument.NewExtractor()
 	ragService := applicationrag.NewService(
 		generator,
 		documentExtractor,
 		postgres.NewVectorStore(database),
+		usageService,
 	)
 	authService := applicationauth.NewService(postgres.NewAuthRepository(database))
 	conversationService := applicationconversation.NewService(postgres.NewConversationRepository(database))
-	chatService := chat.NewService(generator, cfg.LLMConfig.SystemPrompt, ragService, conversationService)
+	chatService := chat.NewService(
+		generator,
+		cfg.LLMConfig.SystemPrompt,
+		ragService,
+		conversationService,
+		usageService,
+		cfg.LLMConfig.GeminiModel,
+	)
 	authHandler := httpapi.NewAuthHandler(authService, logger, cfg.AuthCookieSecure)
 	chatHandler := httpapi.NewChatHandler(chatService, logger)
 	conversationHandler := httpapi.NewConversationHandler(conversationService, chatService, logger)
+	usageHandler := httpapi.NewUsageHandler(usageService, logger)
 	handler := httpapi.NewRouter(
 		authHandler,
 		authService,
 		chatHandler,
 		conversationHandler,
+		usageHandler,
 		cfg.CORSAllowedOrigins,
 		logger,
 	)

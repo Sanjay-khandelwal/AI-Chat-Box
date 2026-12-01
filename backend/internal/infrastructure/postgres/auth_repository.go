@@ -35,6 +35,13 @@ func (repository *AuthRepository) CreateUserWithSession(
 		).Scan(&user.ID); err != nil {
 			return fmt.Errorf("insert user: %w", err)
 		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO credit_periods (user_id, period_start, allowance_units)
+			VALUES ($1, $2, $3)`,
+			user.ID, monthStart(user.CreatedAt), monthlyAllowance,
+		); err != nil {
+			return fmt.Errorf("grant initial monthly credits: %w", err)
+		}
 		session.UserID = user.ID
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO sessions (token_hash, user_id, created_at, expires_at)

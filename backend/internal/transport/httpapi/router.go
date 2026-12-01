@@ -14,6 +14,7 @@ func NewRouter(
 	authenticator middleware.Authenticator,
 	chatHandler *ChatHandler,
 	conversationHandler *ConversationHandler,
+	usageHandler *UsageHandler,
 	allowedOrigins []string,
 	logger *slog.Logger,
 ) *gin.Engine {
@@ -36,5 +37,6 @@ func NewRouter(
 	authenticated.GET("/conversations/:conversationID", conversationHandler.Get)
 	authenticated.DELETE("/conversations/:conversationID", conversationHandler.Delete)
 	authenticated.POST("/conversations/:conversationID/messages/stream", conversationHandler.StreamMessage)
+	authenticated.GET("/usage", usageHandler.Summary)
 	return router
 }

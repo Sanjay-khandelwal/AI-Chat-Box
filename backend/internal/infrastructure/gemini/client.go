@@ -10,6 +10,7 @@ import (
 type GeminiClient struct {
 	apiKey            string
 	httpClient        *http.Client
+	model             string
 	endpoint          string
 	streamURL         string
 	embeddingEndpoint string
@@ -31,6 +32,7 @@ func NewGeminiClient(apiKey, model string, timeout time.Duration, embeddingModel
 		httpClient: &http.Client{
 			Timeout: timeout,
 		},
+		model:             "models/" + model,
 		endpoint:          modelEndpoint + ":generateContent",
 		streamURL:         modelEndpoint + ":streamGenerateContent?alt=sse",
 		embeddingEndpoint: embeddingEndpoint,

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { ErrorNotice } from '../../../shared/components/ErrorNotice'
 import { useAuthStore } from '../../auth/store/authStore'
+import { CreditUsageCard } from '../components/CreditUsageCard'
 import { ConversationSidebar } from '../components/ConversationSidebar'
 import { ChatComposer } from '../components/ChatComposer'
 import { ChatTranscript } from '../components/ChatTranscript'
@@ -15,6 +16,7 @@ export function ChatPage() {
   const isLoading = useChatStore((state) => state.isLoading)
   const isSending = useChatStore((state) => state.isSending)
   const statusMessage = useChatStore((state) => state.statusMessage)
+  const usageSummary = useChatStore((state) => state.usageSummary)
   const error = useChatStore((state) => state.error)
   const dismissError = useChatStore((state) => state.dismissError)
   const resetChat = useChatStore((state) => state.reset)
@@ -68,6 +70,7 @@ export function ChatPage() {
             {authBusy ? 'Signing out…' : 'Sign out'}
           </button>
         </div>
+        {usageSummary && <CreditUsageCard summary={usageSummary} />}
         <div className="sidebar-note">
           <strong>PostgreSQL storage</strong>
           Chat history is saved per account. Uploaded files are processed for requests and not retained.

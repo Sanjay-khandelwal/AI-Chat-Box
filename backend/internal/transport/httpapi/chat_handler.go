@@ -14,6 +14,7 @@ import (
 	"ai-chat-box/internal/application/chat"
 	"ai-chat-box/internal/domain/document"
 	"ai-chat-box/internal/domain/llm"
+	"ai-chat-box/internal/domain/usage"
 )
 
 const maxChatRequestBytes = 1 << 20
@@ -36,6 +37,10 @@ func NewChatHandler(service chat.Service, logger *slog.Logger) *ChatHandler {
 }
 
 func (handler *ChatHandler) Handle(c *gin.Context) {
+	userID, ok := authenticatedUserID(c)
+	if !ok {
+		return
+	}
 	request, uploads, err := bindChatRequest(c)
 	if err != nil {
 		var requestErr *requestError
@@ -47,13 +52,11 @@ func (handler *ChatHandler) Handle(c *gin.Context) {
 		return
 	}
 
-	response, err := handler.service.Send(c.Request.Context(), promptFromRequest(request), uploads)
-	if errors.Is(err, chat.ErrEmptyMessage) {
-		writeError(c, http.StatusBadRequest, "message cannot be empty")
-		return
-	}
+	response, err := handler.service.Send(
+		c.Request.Context(), userID, promptFromRequest(request), uploads,
+	)
 	if err != nil {
-		if status, message, ok := documentErrorResponse(err); ok {
+		if status, message, ok := chatErrorResponse(err); ok {
 			writeError(c, status, message)
 			return
 		}
@@ -71,6 +74,19 @@ func (handler *ChatHandler) Handle(c *gin.Context) {
 		})
 	}
 	c.JSON(http.StatusOK, ChatResponse{Reply: response.Text, References: references})
+}
+
+func chatErrorResponse(err error) (int, string, bool) {
+	switch {
+	case errors.Is(err, chat.ErrEmptyMessage):
+		return http.StatusBadRequest, "message cannot be empty", true
+	case errors.Is(err, usage.ErrInsufficientCredits):
+		return http.StatusPaymentRequired, "not enough credits for this request", true
+	}
+	if status, message, ok := documentErrorResponse(err); ok {
+		return status, message, true
+	}
+	return 0, "", false
 }
 
 type requestError struct {

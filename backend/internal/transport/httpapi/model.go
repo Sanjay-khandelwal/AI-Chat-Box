@@ -47,3 +47,22 @@ type ConversationResponse struct {
 type ConversationListResponse struct {
 	Conversations []ConversationSummaryResponse `json:"conversations"`
 }
+
+type UsageSummaryResponse struct {
+	PeriodStart  string               `json:"periodStart"`
+	Allowance    float64              `json:"allowance"`
+	Used         float64              `json:"used"`
+	Reserved     float64              `json:"reserved"`
+	Remaining    float64              `json:"remaining"`
+	InputTokens  int64                `json:"inputTokens"`
+	OutputTokens int64                `json:"outputTokens"`
+	Entries      []UsageEntryResponse `json:"entries"`
+}
+
+type UsageEntryResponse struct {
+	InputTokens  int64   `json:"inputTokens"`
+	OutputTokens int64   `json:"outputTokens"`
+	Credits      float64 `json:"credits"`
+	Model        string  `json:"model"`
+	CreatedAt    string  `json:"createdAt"`
+}

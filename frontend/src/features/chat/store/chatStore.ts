@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { getErrorMessage } from '../../../shared/api/ApiError'
+import { ApiError, getErrorMessage } from '../../../shared/api/ApiError'
 import {
   createConversation,
   deleteConversation,
@@ -7,6 +7,7 @@ import {
   listConversations,
   streamChatMessage,
 } from '../api/chatApi'
+import { getUsageSummary, type UsageSummary } from '../api/usageApi'
 import type {
   ChatConversation,
   ChatConversationSummary,
@@ -65,6 +66,7 @@ interface ChatState {
   isSending: boolean
   statusMessage: string | null
   error: string | null
+  usageSummary: UsageSummary | null
   initialize: () => Promise<void>
   startConversation: () => Promise<void>
   selectConversation: (conversationId: string) => Promise<void>
@@ -77,6 +79,11 @@ interface ChatState {
 export const useChatStore = create<ChatState>()((set, get) => {
   let initialization: Promise<void> | null = null
 
+  async function refreshUsage() {
+    const usageSummary = await getUsageSummary()
+    set({ usageSummary })
+  }
+
   return {
     conversations: [],
     activeConversation: null,
@@ -87,6 +94,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
     isSending: false,
     statusMessage: null,
     error: null,
+    usageSummary: null,
     initialize: async () => {
       if (get().isInitialized) {
         return
@@ -98,7 +106,11 @@ export const useChatStore = create<ChatState>()((set, get) => {
       initialization = (async () => {
         set({ isLoading: true, error: null })
         try {
-          let conversations = await listConversations()
+          const [listedConversations, usageSummary] = await Promise.all([
+            listConversations(),
+            getUsageSummary(),
+          ])
+          let conversations = listedConversations
           let activeConversation: ChatConversation
           if (conversations.length === 0) {
             activeConversation = await createConversation()
@@ -109,6 +121,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
           set({
             conversations: recentFirst(conversations),
             activeConversation,
+            usageSummary,
             isInitialized: true,
           })
         } catch (error) {
@@ -289,6 +302,21 @@ export const useChatStore = create<ChatState>()((set, get) => {
         })
       } catch (error) {
         set((current) => {
+          if (error instanceof ApiError && error.status === 402) {
+            const active = current.activeConversation
+            if (active?.id === conversation.id) {
+              const prior = summaryFromConversation(conversation)
+              return {
+                conversations: recentFirst([
+                  prior,
+                  ...current.conversations.filter((item) => item.id !== conversation.id),
+                ]),
+                activeConversation: conversation,
+                streamingMessage: null,
+                error: getErrorMessage(error),
+              }
+            }
+          }
           const partialMessage = current.streamingMessage
           const active = current.activeConversation
           if (
@@ -316,6 +344,13 @@ export const useChatStore = create<ChatState>()((set, get) => {
           }
         })
       } finally {
+        try {
+          await refreshUsage()
+        } catch (usageError) {
+          if (!get().error) {
+            set({ error: getErrorMessage(usageError) })
+          }
+        }
         set({
           isSending: false,
           statusMessage: null,
@@ -334,6 +369,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
         isSending: false,
         statusMessage: null,
         error: null,
+        usageSummary: null,
       }),
     dismissError: () => set({ error: null }),
   }

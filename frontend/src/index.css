@@ -317,6 +317,143 @@ a {
   color: var(--ink);
 }
 
+.credit-usage-card {
+  display: grid;
+  gap: 16px;
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid #dce8df;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 100% 0%, rgb(218 239 225 / 55%), transparent 58%),
+    linear-gradient(145deg, #fff 0%, #f6faf7 100%);
+  box-shadow: 0 8px 22px rgb(22 46 34 / 5%);
+}
+
+.credit-usage-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.credit-usage-eyebrow {
+  color: var(--brand);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.credit-usage-header h2 {
+  margin: 3px 0 0;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.credit-cycle-badge {
+  padding: 5px 8px;
+  border: 1px solid #d9e7dd;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 75%);
+  color: #64736a;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.credit-balance {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
+.credit-balance-ring {
+  position: relative;
+  display: grid;
+  width: 66px;
+  height: 66px;
+  flex: 0 0 66px;
+  place-items: center;
+  border-radius: 50%;
+}
+
+.credit-balance-ring::before {
+  position: absolute;
+  inset: 6px;
+  border-radius: inherit;
+  background: #fbfdfb;
+  content: '';
+}
+
+.credit-balance-ring > span {
+  position: relative;
+  color: var(--brand-dark);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.credit-balance-ring small {
+  margin-left: 1px;
+  font-size: 9px;
+}
+
+.credit-balance-copy {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.credit-balance-copy strong {
+  color: var(--ink);
+  font-size: 23px;
+  line-height: 1.1;
+}
+
+.credit-balance-copy > span {
+  color: #53645a;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.credit-balance-copy p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.credit-token-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid #e4ece6;
+}
+
+.credit-token-totals > div {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.credit-token-totals > div + div {
+  padding-left: 10px;
+  border-left: 1px solid #e4ece6;
+}
+
+.credit-token-totals span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.credit-token-totals strong {
+  overflow: hidden;
+  color: #31483a;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
 .sidebar-account {
   display: flex;
   min-width: 0;

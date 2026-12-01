@@ -46,21 +46,27 @@ Server-Sent Events. The backend loads prior messages by conversation ID; clients
 do not submit their own history. `/chat` and `/chat/stream` remain available
 for stateless clients.
 
-Conversation data is held in a mutex-protected in-memory slice, capped at 30
-conversations and 100 messages per conversation for each user. Account records,
-sessions, and chat history are lost when the backend restarts, so users must
-register again. This in-memory design is suitable for local development, not
-durable production use. Uploaded files are processed in memory for the request
-and are not retained; reattach a document when needed for a later conversation
-turn. PDF, DOCX, TXT, and Markdown files are supported (up to four files, 8 MB
-each). Extracted document text is sent to the configured LLM.
-The combined extracted context is limited to 120,000 characters, and PDFs are
-limited to 100 pages. Scanned PDFs without selectable text are not OCR-processed.
-Responses include references to cited files and PDF pages:
+Accounts, sessions, conversations, and messages are stored in PostgreSQL.
+Conversation history is capped at 30 conversations and 100 messages per
+conversation for each user. Uploaded files are processed in memory and the
+original files are not retained; extracted document chunks and embeddings are
+stored per account for later retrieval. PDF, DOCX, TXT, and Markdown files are
+supported (up to four files, 8 MB each). The combined extracted context is
+limited to 120,000 characters, and PDFs are limited to 100 pages. Scanned PDFs
+without selectable text are not OCR-processed. Responses include references to
+cited files and PDF pages:
 `{ "reply": "...", "references": [{ "id": "D1", "name": "...", "location": "page 1" }] }`.
 Assistant responses stream into separate cards for each Markdown heading; lists,
 tables, links, and code blocks are rendered within those cards. Cited sources
 appear in their own component below the response.
+
+Each account receives 50 credits per UTC calendar month. Input and output tokens
+are charged separately at 0.1 credits per 1,000 tokens. Input includes Gemini
+embedding requests and the full chat prompt; output uses Gemini's reported token
+usage. The app reserves enough credits for the prompt and up to 8,192 output
+tokens before generation, then settles the reservation using actual usage.
+Current balance and recent usage are available in the chat sidebar and at
+`GET /usage`.
 
 ## Checks
 

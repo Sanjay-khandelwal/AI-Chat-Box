@@ -1,8 +1,24 @@
 package gemini
 
 type geminiRequest struct {
-	SystemInstruction *geminiContent  `json:"system_instruction,omitempty"`
+	SystemInstruction *geminiContent          `json:"system_instruction,omitempty"`
+	Contents          []geminiContent         `json:"contents"`
+	GenerationConfig  *geminiGenerationConfig `json:"generationConfig,omitempty"`
+}
+
+type geminiTokenCountRequest struct {
+	Contents               []geminiContent                         `json:"contents,omitempty"`
+	GenerateContentRequest *geminiTokenCountGenerateContentRequest `json:"generateContentRequest,omitempty"`
+}
+
+type geminiTokenCountGenerateContentRequest struct {
+	Model             string          `json:"model"`
+	SystemInstruction *geminiContent  `json:"systemInstruction,omitempty"`
 	Contents          []geminiContent `json:"contents"`
+}
+
+type geminiGenerationConfig struct {
+	MaxOutputTokens int `json:"maxOutputTokens,omitempty"`
 }
 
 type geminiContent struct {
@@ -18,6 +34,14 @@ type geminiResponse struct {
 	Candidates []struct {
 		Content geminiContent `json:"content"`
 	} `json:"candidates"`
+	UsageMetadata struct {
+		PromptTokenCount     int64 `json:"promptTokenCount"`
+		CandidatesTokenCount int64 `json:"candidatesTokenCount"`
+	} `json:"usageMetadata"`
+}
+
+type geminiTokenCountResponse struct {
+	TotalTokens int64 `json:"totalTokens"`
 }
 
 type geminiErrorResponse struct {

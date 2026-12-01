@@ -13,7 +13,10 @@ import (
 	"ai-chat-box/internal/domain/llm"
 )
 
-const maxGeminiEmbeddingBytes = 16 << 20
+const (
+	maxGeminiEmbeddingBytes     = 16 << 20
+	maxGeminiEmbeddingBatchSize = 100
+)
 
 type geminiEmbeddingRequest struct {
 	Model                string        `json:"model,omitempty"`
@@ -126,6 +129,25 @@ func (client *GeminiClient) EmbedBatch(ctx context.Context, texts []string) ([][
 		})
 	}
 
+	embeddings := make([][]float32, 0, len(requests))
+	for start := 0; start < len(requests); start += maxGeminiEmbeddingBatchSize {
+		end := start + maxGeminiEmbeddingBatchSize
+		if end > len(requests) {
+			end = len(requests)
+		}
+		batchEmbeddings, err := client.embedBatch(ctx, requests[start:end])
+		if err != nil {
+			return nil, fmt.Errorf("embed batch %d: %w", start/maxGeminiEmbeddingBatchSize+1, err)
+		}
+		embeddings = append(embeddings, batchEmbeddings...)
+	}
+	return embeddings, nil
+}
+
+func (client *GeminiClient) embedBatch(
+	ctx context.Context,
+	requests []geminiEmbeddingRequest,
+) ([][]float32, error) {
 	requestBody, err := json.Marshal(geminiBatchEmbeddingRequest{Requests: requests})
 	if err != nil {
 		return nil, fmt.Errorf("encode Gemini batch embedding request: %w", err)
@@ -165,11 +187,11 @@ func (client *GeminiClient) EmbedBatch(ctx context.Context, texts []string) ([][
 	if err := json.Unmarshal(responseBody, &result); err != nil {
 		return nil, fmt.Errorf("decode Gemini batch embedding response: %w", err)
 	}
-	if len(result.Embeddings) != len(texts) {
+	if len(result.Embeddings) != len(requests) {
 		return nil, fmt.Errorf(
 			"Gemini returned %d embeddings for %d texts",
 			len(result.Embeddings),
-			len(texts),
+			len(requests),
 		)
 	}
 

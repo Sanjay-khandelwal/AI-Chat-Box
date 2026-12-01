@@ -7,8 +7,6 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-
-	"ai-chat-box/internal/application/chat"
 )
 
 type streamChunk struct {
@@ -29,6 +27,10 @@ type streamFailure struct {
 }
 
 func (handler *ChatHandler) Stream(c *gin.Context) {
+	userID, ok := authenticatedUserID(c)
+	if !ok {
+		return
+	}
 	request, uploads, err := bindChatRequest(c)
 	if err != nil {
 		var requestErr *requestError
@@ -56,6 +58,7 @@ func (handler *ChatHandler) Stream(c *gin.Context) {
 
 	response, err := handler.service.Stream(
 		c.Request.Context(),
+		userID,
 		promptFromRequest(request),
 		uploads,
 		func(text string) error {
@@ -66,14 +69,9 @@ func (handler *ChatHandler) Stream(c *gin.Context) {
 		if c.Request.Context().Err() != nil {
 			return
 		}
-		message := "LLM request failed"
-		statusCode := http.StatusBadGateway
-		if errors.Is(err, chat.ErrEmptyMessage) {
-			message = "message cannot be empty"
-			statusCode = http.StatusBadRequest
-		} else if documentStatus, documentMessage, ok := documentErrorResponse(err); ok {
-			message = documentMessage
-			statusCode = documentStatus
+		message, statusCode := "LLM request failed", http.StatusBadGateway
+		if status, responseMessage, ok := chatErrorResponse(err); ok {
+			message, statusCode = responseMessage, status
 		} else {
 			handler.logger.Error("stream chat response", "error", err)
 		}

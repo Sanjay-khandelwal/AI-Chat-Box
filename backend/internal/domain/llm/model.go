@@ -10,6 +10,12 @@ type Prompt struct {
 type Response struct {
 	Text       string
 	References []Reference
+	Usage      TokenUsage
+}
+
+type TokenUsage struct {
+	InputTokens  int64
+	OutputTokens int64
 }
 
 type Source struct {

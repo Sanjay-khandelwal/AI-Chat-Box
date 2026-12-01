@@ -15,3 +15,9 @@ type Embedder interface {
 	EmbedQuery(context.Context, string) ([]float32, error)
 	EmbedBatch(context.Context, []string) ([][]float32, error)
 }
+
+type TokenCounter interface {
+	CountPromptTokens(context.Context, Prompt) (int64, error)
+	CountEmbeddingTokens(context.Context, []string) (int64, error)
+	CountOutputTokens(context.Context, string) (int64, error)
+}
