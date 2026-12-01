@@ -40,13 +40,14 @@ func (service *service) Process(ctx context.Context, uploads []domain.Upload) ([
 	totalCharacters := 0
 
 	for _, upload := range uploads {
+		name := safeName(upload.Name)
 		if len(upload.Content) > maxDocumentBytes {
-			return nil, fmt.Errorf("%w: %s", domain.ErrDocumentTooLarge, safeName(upload.Name))
+			return nil, fmt.Errorf("%w: %s", domain.ErrDocumentTooLarge, name)
 		}
 
 		excerpts, err := service.extractor.Extract(ctx, upload)
 		if err != nil {
-			return nil, fmt.Errorf("extract %s: %w", safeName(upload.Name), err)
+			return nil, fmt.Errorf("extract %s: %w", name, err)
 		}
 		if len(excerpts)+len(sources) > maxContextSourceCount {
 			return nil, domain.ErrContextTooLarge
@@ -63,7 +64,7 @@ func (service *service) Process(ctx context.Context, uploads []domain.Upload) ([
 			}
 			sources = append(sources, domain.Source{
 				ID:       fmt.Sprintf("D%d", len(sources)+1),
-				Name:     safeName(upload.Name),
+				Name:     name,
 				Location: excerpt.Location,
 				Text:     text,
 			})
