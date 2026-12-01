@@ -1,19 +1,32 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useChatStore } from '../store/chatStore'
 
 const maxDocuments = 4
 const maxDocumentBytes = 8 * 1024 * 1024
+const maxMessageHeight = 120
 const supportedDocument = /\.(pdf|docx|txt|md|markdown)$/i
 
 export function ChatComposer() {
   const [message, setMessage] = useState('')
   const [documents, setDocuments] = useState<File[]>([])
   const [documentError, setDocumentError] = useState<string | null>(null)
+  const messageInputRef = useRef<HTMLTextAreaElement>(null)
   const isSending = useChatStore((state) => state.isSending)
   const isLoading = useChatStore((state) => state.isLoading)
   const hasActiveConversation = useChatStore((state) => state.activeConversation !== null)
   const isDisabled = isSending || isLoading || !hasActiveConversation
   const sendMessage = useChatStore((state) => state.sendMessage)
+
+  useLayoutEffect(() => {
+    const messageInput = messageInputRef.current
+    if (!messageInput) {
+      return
+    }
+
+    messageInput.style.height = 'auto'
+    messageInput.style.height = `${Math.min(messageInput.scrollHeight, maxMessageHeight)}px`
+    messageInput.style.overflowY = messageInput.scrollHeight > maxMessageHeight ? 'auto' : 'hidden'
+  }, [message])
 
   function handleDocumentChange(event: ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(event.currentTarget.files ?? [])
@@ -90,6 +103,7 @@ export function ChatComposer() {
       )}
       {documentError && <p className="document-error" role="alert">{documentError}</p>}
       <textarea
+        ref={messageInputRef}
         id="chat-message"
         value={message}
         onChange={(event) => setMessage(event.target.value)}
@@ -102,10 +116,10 @@ export function ChatComposer() {
         placeholder="Ask anything..."
         maxLength={4000}
         disabled={isDisabled}
-        rows={2}
+        rows={1}
       />
       <div className="composer-footer">
-        <span className="composer-hint">
+        <span className="composer-hint visually-hidden">
           {documents.length > 0
             ? 'Selected documents stay attached for follow-up questions'
             : 'Press Enter to send · Shift + Enter for a new line'}

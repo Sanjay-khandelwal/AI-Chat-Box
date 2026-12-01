@@ -53,10 +53,13 @@ a {
 .app-shell {
   display: grid;
   grid-template-columns: 288px minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
   min-height: 100vh;
   min-height: 100dvh;
   max-width: 1600px;
   margin: 0 auto;
+  overflow: hidden;
   background: var(--surface);
   box-shadow: var(--shadow);
 }
@@ -451,8 +454,7 @@ a {
 .chat-workspace {
   display: flex;
   min-width: 0;
-  min-height: 100vh;
-  min-height: 100dvh;
+  min-height: 0;
   flex-direction: column;
 }
 
@@ -468,7 +470,8 @@ a {
   gap: 16px;
   padding: 0 36px;
   border-bottom: 1px solid var(--line);
-  background: var(--surface);
+  background: rgb(255 255 255 / 88%);
+  backdrop-filter: blur(6px);
 }
 
 .topbar h1 {
@@ -502,12 +505,11 @@ a {
 .chat-content {
   display: flex;
   width: min(900px, 100%);
-  min-height: calc(100vh - 68px);
-  min-height: calc(100dvh - 68px);
-  flex: 0 0 auto;
+  min-height: 0;
+  flex: 1 1 0;
   flex-direction: column;
   align-self: center;
-  padding: 34px 32px 26px;
+  padding: 0 32px 26px;
 }
 
 .error-notice {
@@ -535,11 +537,12 @@ a {
 .transcript {
   display: flex;
   min-height: 0;
-  flex: 0 0 auto;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 18px;
-  overflow: visible;
-  padding: 12px 2px 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 2px 22px;
 }
 
 .transcript::-webkit-scrollbar,
@@ -579,8 +582,8 @@ a {
 
 .empty-state {
   display: grid;
-  min-height: max(360px, calc(100dvh - 320px));
-  flex: 0 0 auto;
+  min-height: 0;
+  flex: 1 1 auto;
   align-content: center;
   justify-items: center;
   padding: 34px;
@@ -664,6 +667,33 @@ a {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.assistant-message-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.copy-response-button {
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--brand-dark);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.copy-response-button:hover:not(:disabled) {
+  background: #f3f8f4;
+}
+
+.copy-response-error {
+  color: var(--danger);
+  font-size: 11px;
 }
 
 .assistant-section-card,
@@ -892,8 +922,13 @@ a {
 }
 
 .composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 8px;
   flex: 0 0 auto;
-  padding: 14px;
+  position: relative;
+  z-index: 3;
+  padding: 6px 10px;
   border: 1px solid #dce5de;
   border-radius: 16px;
   background: #fff;
@@ -903,9 +938,12 @@ a {
 .composer textarea {
   display: block;
   width: 100%;
-  min-height: 58px;
-  max-height: 180px;
-  resize: vertical;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  max-height: 120px;
+  overflow-y: hidden;
+  resize: none;
   border: 0;
   outline: 0;
   color: var(--ink);
@@ -918,11 +956,12 @@ a {
 }
 
 .document-picker {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  margin-bottom: 10px;
+  margin-bottom: 0;
 }
 
 .attach-button {
@@ -945,10 +984,11 @@ a {
 }
 
 .selected-documents {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 0 0 10px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -976,17 +1016,18 @@ a {
 }
 
 .document-error {
-  margin: 0 0 8px;
+  grid-column: 1 / -1;
+  margin: 0;
   color: var(--danger);
   font-size: 12px;
 }
 
 .composer-footer {
+  grid-column: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding-top: 9px;
+  padding-top: 0;
 }
 
 .composer-hint {
@@ -1000,7 +1041,8 @@ a {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 10px 15px;
+  height: 36px;
+  padding: 6px 12px;
   border: 0;
   border-radius: 10px;
   background: var(--brand);
@@ -1071,8 +1113,10 @@ a {
 
 @media (max-width: 760px) {
   .app-shell {
+    height: auto;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto;
+    overflow: visible;
   }
 
   .sidebar {
@@ -1120,7 +1164,13 @@ a {
 
   .chat-content {
     min-height: calc(100dvh - 58px);
-    padding: 20px 18px 14px;
+    flex: 0 0 auto;
+    padding: 0 18px 14px;
+  }
+
+  .transcript {
+    flex: 0 0 auto;
+    overflow: visible;
   }
 
   .empty-state {
@@ -1146,7 +1196,7 @@ a {
   }
 
   .composer {
-    padding: 11px;
+    padding: 6px 10px;
   }
 
   .composer-hint {

@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import type { ChatReference } from '../model/chat'
 import { MessageReferences } from './MessageReferences'
 import { ResponseSection } from './ResponseSection'
@@ -15,6 +16,24 @@ export function AssistantMessage({
   uploadedFiles = [],
 }: AssistantMessageProps) {
   const sections = splitResponseSections(content)
+  const responseTextRef = useRef<HTMLDivElement>(null)
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copying' | 'copied' | 'error'>('idle')
+
+  async function handleCopyResponse() {
+    const responseText = responseTextRef.current?.innerText.trim()
+    if (!responseText) {
+      setCopyStatus('error')
+      return
+    }
+
+    setCopyStatus('copying')
+    try {
+      await navigator.clipboard.writeText(responseText)
+      setCopyStatus('copied')
+    } catch {
+      setCopyStatus('error')
+    }
+  }
 
   return (
     <article className="message-row message-row-assistant">
@@ -22,7 +41,25 @@ export function AssistantMessage({
         AI
       </div>
       <div className="message-content">
-        <div className="assistant-sections">
+        <div className="assistant-message-actions">
+          <button
+            className="copy-response-button"
+            type="button"
+            disabled={!content.trim() || copyStatus === 'copying'}
+            onClick={() => void handleCopyResponse()}
+          >
+            {copyStatus === 'copying' ? 'Copying…' : copyStatus === 'copied' ? 'Copied' : 'Copy response'}
+          </button>
+          {copyStatus === 'error' && (
+            <span className="copy-response-error" role="alert">
+              Could not copy. Check clipboard permissions.
+            </span>
+          )}
+          <span className="visually-hidden" aria-live="polite">
+            {copyStatus === 'copied' ? 'Response copied to clipboard.' : ''}
+          </span>
+        </div>
+        <div className="assistant-sections" ref={responseTextRef}>
           {sections.map((section) => (
             <ResponseSection
               key={section.id}

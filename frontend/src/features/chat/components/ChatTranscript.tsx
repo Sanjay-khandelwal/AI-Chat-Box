@@ -16,23 +16,34 @@ export function ChatTranscript({ messages, isSending, statusMessage }: ChatTrans
 
   useEffect(() => {
     const bottom = bottomRef.current
-    if (!bottom) {
+    const transcript = bottom?.parentElement
+    if (!bottom || !transcript) {
       return
     }
 
+    const scrollsPage = getComputedStyle(transcript).overflowY === 'visible'
     if (isInitialScroll.current) {
       isInitialScroll.current = false
-      bottom.scrollIntoView({ behavior: 'auto', block: 'end' })
+      if (scrollsPage) {
+        bottom.scrollIntoView({ behavior: 'auto', block: 'end' })
+      } else {
+        transcript.scrollTop = transcript.scrollHeight
+      }
       return
     }
 
-    const distanceFromBottom =
-      document.documentElement.scrollHeight - window.scrollY - window.innerHeight
+    const distanceFromBottom = scrollsPage
+      ? document.documentElement.scrollHeight - window.scrollY - window.innerHeight
+      : transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight
     if (distanceFromBottom < 120) {
       const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches
         ? 'auto'
         : 'smooth'
-      bottom.scrollIntoView({ behavior, block: 'end' })
+      if (scrollsPage) {
+        bottom.scrollIntoView({ behavior, block: 'end' })
+      } else {
+        transcript.scrollTo({ top: transcript.scrollHeight, behavior })
+      }
     }
   }, [messages, isSending])
 
