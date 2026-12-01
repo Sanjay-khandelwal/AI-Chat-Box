@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 )
 
@@ -12,6 +13,7 @@ type Config struct {
 	ServerPort         int
 	CORSAllowedOrigins []string
 	AuthCookieSecure   bool
+	DatabaseURL        string
 }
 
 var (
@@ -43,6 +45,11 @@ func load() (Config, error) {
 		return Config{}, err
 	}
 
+	databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	if databaseURL == "" {
+		return Config{}, fmt.Errorf("DATABASE_URL is required")
+	}
+
 	port := 8080
 	if value := os.Getenv("SERVER_PORT"); value != "" {
 		parsedPort, err := strconv.Atoi(value)
@@ -66,5 +73,6 @@ func load() (Config, error) {
 		ServerPort:         port,
 		CORSAllowedOrigins: corsAllowedOrigins,
 		AuthCookieSecure:   authCookieSecure,
+		DatabaseURL:        databaseURL,
 	}, nil
 }

@@ -54,25 +54,21 @@ func (service *service) Register(ctx context.Context, email, password string) (P
 	if err != nil {
 		return Profile{}, "", fmt.Errorf("hash password: %w", err)
 	}
-	id, err := newID()
-	if err != nil {
-		return Profile{}, "", fmt.Errorf("create user ID: %w", err)
-	}
 	user := domain.User{
-		ID:           id,
 		Email:        normalizedEmail,
 		PasswordHash: string(passwordHash),
 		CreatedAt:    time.Now().UTC(),
 	}
-	if err := service.repository.CreateUser(ctx, user); err != nil {
+	token, session, err := newSession(user)
+	if err != nil {
+		return Profile{}, "", err
+	}
+	user, err = service.repository.CreateUserWithSession(ctx, user, session)
+	if err != nil {
 		if errors.Is(err, domain.ErrEmailTaken) {
 			return Profile{}, "", domain.ErrEmailTaken
 		}
-		return Profile{}, "", fmt.Errorf("store user: %w", err)
-	}
-	token, err := service.createSession(ctx, user)
-	if err != nil {
-		return Profile{}, "", err
+		return Profile{}, "", fmt.Errorf("store user and session: %w", err)
 	}
 	return profile(user), token, nil
 }
@@ -124,21 +120,28 @@ func (service *service) Logout(ctx context.Context, token string) error {
 }
 
 func (service *service) createSession(ctx context.Context, user domain.User) (string, error) {
-	token, err := newToken()
+	token, session, err := newSession(user)
 	if err != nil {
-		return "", fmt.Errorf("create session token: %w", err)
-	}
-	now := time.Now().UTC()
-	session := domain.Session{
-		TokenHash: hashToken(token),
-		UserID:    user.ID,
-		CreatedAt: now,
-		ExpiresAt: now.Add(sessionLifetime),
+		return "", err
 	}
 	if err := service.repository.CreateSession(ctx, session); err != nil {
 		return "", fmt.Errorf("store session: %w", err)
 	}
 	return token, nil
+}
+
+func newSession(user domain.User) (string, domain.Session, error) {
+	token, err := newToken()
+	if err != nil {
+		return "", domain.Session{}, fmt.Errorf("create session token: %w", err)
+	}
+	now := time.Now().UTC()
+	return token, domain.Session{
+		TokenHash: hashToken(token),
+		UserID:    user.ID,
+		CreatedAt: now,
+		ExpiresAt: now.Add(sessionLifetime),
+	}, nil
 }
 
 func profile(user domain.User) Profile {
@@ -172,15 +175,4 @@ func newToken() (string, error) {
 func hashToken(token string) string {
 	hash := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(hash[:])
-}
-
-func newID() (string, error) {
-	var value [16]byte
-	if _, err := rand.Read(value[:]); err != nil {
-		return "", err
-	}
-	value[6] = (value[6] & 0x0f) | 0x40
-	value[8] = (value[8] & 0x3f) | 0x80
-	encoded := hex.EncodeToString(value[:])
-	return fmt.Sprintf("%s-%s-%s-%s-%s", encoded[:8], encoded[8:12], encoded[12:16], encoded[16:20], encoded[20:]), nil
 }

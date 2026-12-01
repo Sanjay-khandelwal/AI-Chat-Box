@@ -17,7 +17,10 @@ var (
 	ErrInvalidMessage  = errors.New("conversation message is invalid")
 )
 
-const MaxMessages = 100
+const (
+	MaxMessages      = 100
+	MaxConversations = 30
+)
 
 type Role string
 
@@ -52,15 +55,8 @@ type Conversation struct {
 	Messages  []Message
 }
 
-func (conversation *Conversation) AppendMessage(message Message) {
-	if len(conversation.Messages) == 0 && message.Role == UserRole {
-		conversation.Title = titleFromMessage(message.Content)
-	}
-	conversation.Messages = append(conversation.Messages, message)
-	conversation.UpdatedAt = message.CreatedAt
-}
-
-func titleFromMessage(message string) string {
+// TitleFromMessage creates a bounded title from the initial user message.
+func TitleFromMessage(message string) string {
 	title := strings.Join(strings.Fields(message), " ")
 	runes := []rune(title)
 	if len(runes) > 42 {

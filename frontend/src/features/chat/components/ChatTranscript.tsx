@@ -11,9 +11,28 @@ interface ChatTranscriptProps {
 
 export function ChatTranscript({ messages, isSending, statusMessage }: ChatTranscriptProps) {
   const bottomRef = useRef<HTMLDivElement>(null)
+  const isInitialScroll = useRef(true)
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    const bottom = bottomRef.current
+    if (!bottom) {
+      return
+    }
+
+    if (isInitialScroll.current) {
+      isInitialScroll.current = false
+      bottom.scrollIntoView({ behavior: 'auto', block: 'end' })
+      return
+    }
+
+    const distanceFromBottom =
+      document.documentElement.scrollHeight - window.scrollY - window.innerHeight
+    if (distanceFromBottom < 120) {
+      const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 'auto'
+        : 'smooth'
+      bottom.scrollIntoView({ behavior, block: 'end' })
+    }
   }, [messages, isSending])
 
   if (messages.length === 0 && !isSending) {

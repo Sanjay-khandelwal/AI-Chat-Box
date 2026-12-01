@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,10 +14,9 @@ import (
 	applicationconversation "ai-chat-box/internal/application/conversation"
 	applicationdocument "ai-chat-box/internal/application/document"
 	"ai-chat-box/internal/config"
-	infrastructureauth "ai-chat-box/internal/infrastructure/auth"
-	infrastructureconversation "ai-chat-box/internal/infrastructure/conversation"
 	infrastructuredocument "ai-chat-box/internal/infrastructure/document"
 	"ai-chat-box/internal/infrastructure/gemini"
+	"ai-chat-box/internal/infrastructure/postgres"
 	"ai-chat-box/internal/transport/httpapi"
 )
 
@@ -35,14 +35,26 @@ func run() error {
 		return fmt.Errorf("load configuration: %w", err)
 	}
 
+	startupContext, cancelStartup := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelStartup()
+	database, err := postgres.Open(startupContext, cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("connect to database: %w", err)
+	}
+	defer database.Close()
+	if err := postgres.Migrate(startupContext, database); err != nil {
+		return fmt.Errorf("migrate database: %w", err)
+	}
+	cancelStartup()
+
 	generator := gemini.NewGeminiClient(
 		cfg.LLMConfig.GeminiAPIKey,
 		cfg.LLMConfig.GeminiModel,
 		cfg.LLMConfig.Timeout,
 	)
 	documentService := applicationdocument.NewService(infrastructuredocument.NewExtractor())
-	authService := applicationauth.NewService(infrastructureauth.NewMemoryRepository())
-	conversationService := applicationconversation.NewService(infrastructureconversation.NewMemoryRepository())
+	authService := applicationauth.NewService(postgres.NewAuthRepository(database))
+	conversationService := applicationconversation.NewService(postgres.NewConversationRepository(database))
 	chatService := chat.NewService(generator, cfg.LLMConfig.SystemPrompt, documentService, conversationService)
 	authHandler := httpapi.NewAuthHandler(authService, logger, cfg.AuthCookieSecure)
 	chatHandler := httpapi.NewChatHandler(chatService, logger)

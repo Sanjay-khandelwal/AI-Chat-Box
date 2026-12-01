@@ -2,8 +2,6 @@ package conversation
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
@@ -42,19 +40,15 @@ func (service *service) Create(ctx context.Context, userID string) (domain.Conve
 	if userID == "" {
 		return domain.Conversation{}, domain.ErrInvalidOwner
 	}
-	id, err := newID()
-	if err != nil {
-		return domain.Conversation{}, fmt.Errorf("create conversation ID: %w", err)
-	}
 	now := time.Now().UTC()
 	conversation := domain.Conversation{
-		ID:        id,
 		UserID:    userID,
 		Title:     "New chat",
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	if err := service.repository.Create(ctx, conversation); err != nil {
+	conversation, err := service.repository.Create(ctx, conversation)
+	if err != nil {
 		return domain.Conversation{}, fmt.Errorf("store conversation: %w", err)
 	}
 	return conversation, nil
@@ -84,11 +78,6 @@ func (service *service) AddMessage(ctx context.Context, userID, id string, messa
 	if len(message.Content) > maxMessageBytes {
 		return domain.ErrMessageTooLarge
 	}
-	messageID, err := newID()
-	if err != nil {
-		return fmt.Errorf("create message ID: %w", err)
-	}
-	message.ID = messageID
 	message.CreatedAt = time.Now().UTC()
 	if err := service.repository.AppendMessage(ctx, userID, id, message); err != nil {
 		return fmt.Errorf("store conversation message: %w", err)
@@ -104,15 +93,4 @@ func (service *service) Delete(ctx context.Context, userID, id string) error {
 		return fmt.Errorf("delete conversation: %w", err)
 	}
 	return nil
-}
-
-func newID() (string, error) {
-	var value [16]byte
-	if _, err := rand.Read(value[:]); err != nil {
-		return "", err
-	}
-	value[6] = (value[6] & 0x0f) | 0x40
-	value[8] = (value[8] & 0x3f) | 0x80
-	encoded := hex.EncodeToString(value[:])
-	return fmt.Sprintf("%s-%s-%s-%s-%s", encoded[:8], encoded[8:12], encoded[12:16], encoded[16:20], encoded[20:]), nil
 }
