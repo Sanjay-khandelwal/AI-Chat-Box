@@ -22,9 +22,9 @@ go run ./cmd/server
 ```
 
 The server applies embedded Goose migrations at startup. They enable pgvector
-and create the per-user document chunk table and cosine HNSW index. New
-migrations belong in `internal/infrastructure/postgres/migrations` and must
-include Goose `Up` and `Down` sections.
+and create the per-conversation document chunk table and cosine HNSW index.
+New migrations belong in `internal/infrastructure/postgres/migrations` and
+must include Goose `Up` and `Down` sections.
 
 The migrations create users, sessions, conversations, and messages, with
 PostgreSQL generating UUIDs for users, conversations, and messages. Auth and
@@ -33,15 +33,20 @@ authenticated user. The reusable `internal/util.Transaction` helper keeps
 related writes atomic. History is account-scoped; folders are not currently
 part of the data model.
 
-For vector retrieval, install and enable the PostgreSQL `pgvector` extension.
-The migrations create the `document_chunks` table and cosine HNSW index after
-running `CREATE EXTENSION IF NOT EXISTS vector`.
+For an external PostgreSQL server, install the `pgvector` extension before
+running the backend migrations.
 
 Uploaded document chunks and their embeddings are stored per authenticated
-user. Conversation chats search that user's stored chunks even when the new
-message has no attachment; only the most relevant chunks are sent as context.
-Files uploaded before vector persistence was enabled cannot be recovered from
-conversation history and need to be uploaded again.
+owner, so the owner's chats can search the same document collection. Chat
+history remains isolated by conversation. Files uploaded before vector
+persistence was enabled cannot be recovered from conversation history and
+need to be uploaded again.
+
+RAG splits extracted text into 600-character chunks with 80-character
+overlap. Retrieval combines pgvector similarity with PostgreSQL full-text
+keyword matches and sends at most three chunks (up to 1,800 characters) to
+the LLM. This helps exact terms and identifiers rank alongside semantically
+related passages while keeping context small.
 
 The PostgreSQL integration test runs when `TEST_DATABASE_URL` points to a
 disposable PostgreSQL database. It checks migration idempotency and persisted

@@ -3,6 +3,7 @@ package rag
 import (
 	"context"
 	"sort"
+	"strings"
 	"testing"
 
 	"ai-chat-box/internal/domain/document"
@@ -59,6 +60,7 @@ func (store *fakeVectorStore) SearchChunks(
 	_ context.Context,
 	owner string,
 	query []float32,
+	_ string,
 	limit int,
 ) ([]document.VectorChunk, error) {
 	chunks := append([]document.VectorChunk(nil), store.chunksByOwner[owner]...)
@@ -96,7 +98,7 @@ func TestProcessRetrievesRelevantChunk(t *testing.T) {
 	}
 }
 
-func TestProcessRetrievesPriorUserDocumentsWithoutUploads(t *testing.T) {
+func TestProcessRetrievesPriorOwnerDocumentsWithoutUploads(t *testing.T) {
 	store := &fakeVectorStore{}
 	service := NewService(fakeEmbedder{}, fakeExtractor{}, store)
 	ctx := context.Background()
@@ -119,11 +121,33 @@ func TestProcessRetrievesPriorUserDocumentsWithoutUploads(t *testing.T) {
 		t.Fatalf("expected the previously uploaded document, got %+v", sources)
 	}
 
-	otherUserSources, err := service.Process(ctx, "user-2", "How does authentication work?", nil)
+	otherOwnerSources, err := service.Process(
+		ctx,
+		"user-2",
+		"How does authentication work?",
+		nil,
+	)
 	if err != nil {
-		t.Fatalf("Process for another user returned error: %v", err)
+		t.Fatalf("Process for another owner returned error: %v", err)
 	}
-	if len(otherUserSources) != 0 {
-		t.Fatalf("expected no cross-user documents, got %+v", otherUserSources)
+	if len(otherOwnerSources) != 0 {
+		t.Fatalf("expected no cross-owner documents, got %+v", otherOwnerSources)
+	}
+}
+
+func TestSplitChunksUsesSmallOverlappingChunks(t *testing.T) {
+	text := strings.Repeat("a", 2_200)
+	chunks := splitChunks(text)
+	if len(chunks) != 5 {
+		t.Fatalf("expected 5 chunks, got %d", len(chunks))
+	}
+	for index, current := range chunks {
+		if len([]rune(current)) > maxChunkCharacters {
+			t.Errorf("chunk %d exceeds %d characters", index, maxChunkCharacters)
+		}
+	}
+	if !strings.HasSuffix(chunks[0], strings.Repeat("a", chunkOverlapCharacters)) ||
+		!strings.HasPrefix(chunks[1], strings.Repeat("a", chunkOverlapCharacters)) {
+		t.Fatal("expected adjacent chunks to overlap")
 	}
 }

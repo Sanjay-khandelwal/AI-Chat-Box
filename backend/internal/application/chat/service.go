@@ -236,7 +236,12 @@ func (service *service) preparePrompt(
 				return llm.Prompt{}, nil, errors.New("document context service is not configured")
 			}
 		} else {
-			documentSources, err := service.documentContext.Process(ctx, userID, prompt.Text, uploads)
+			documentSources, err := service.documentContext.Process(
+				ctx,
+				userID,
+				prompt.Text,
+				uploads,
+			)
 			if err != nil {
 				return llm.Prompt{}, nil, fmt.Errorf("process document context: %w", err)
 			}

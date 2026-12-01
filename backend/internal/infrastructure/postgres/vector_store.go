@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"ai-chat-box/internal/domain/document"
@@ -13,6 +14,15 @@ import (
 )
 
 const embeddingDimensions = 768
+
+var lexicalTokenPattern = regexp.MustCompile(`[\p{L}\p{N}]+`)
+
+var lexicalStopWords = map[string]struct{}{
+	"a": {}, "an": {}, "and": {}, "are": {}, "can": {}, "do": {}, "does": {},
+	"for": {}, "how": {}, "i": {}, "is": {}, "me": {}, "my": {}, "of": {},
+	"please": {}, "tell": {}, "the": {}, "to": {}, "what": {}, "when": {},
+	"where": {}, "which": {}, "who": {}, "why": {},
+}
 
 type VectorStore struct {
 	database *sql.DB
@@ -40,6 +50,7 @@ func (store *VectorStore) StoreChunks(
 			len(chunks), chunkTextBytes(chunks), len(chunks[0].Embedding))
 	}
 	err := util.Transaction(ctx, store.database, func(tx *sql.Tx) error {
+		replacedDocuments := make(map[string]struct{})
 		for _, chunk := range chunks {
 			if len(chunk.Embedding) != embeddingDimensions {
 				return fmt.Errorf(
@@ -47,6 +58,17 @@ func (store *VectorStore) StoreChunks(
 					len(chunk.Embedding),
 					embeddingDimensions,
 				)
+			}
+			if _, replaced := replacedDocuments[chunk.DocumentName]; !replaced {
+				if _, err := tx.ExecContext(ctx, `
+					DELETE FROM document_chunks
+					WHERE owner_id = $1 AND document_name = $2`,
+					userID,
+					chunk.DocumentName,
+				); err != nil {
+					return fmt.Errorf("replace document vector chunks: %w", err)
+				}
+				replacedDocuments[chunk.DocumentName] = struct{}{}
 			}
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO document_chunks (
@@ -78,6 +100,7 @@ func (store *VectorStore) SearchChunks(
 	ctx context.Context,
 	userID string,
 	embedding []float32,
+	query string,
 	limit int,
 ) ([]document.VectorChunk, error) {
 	if userID == "" {
@@ -98,15 +121,56 @@ func (store *VectorStore) SearchChunks(
 			len(embedding), limit)
 	}
 
+	lexicalQuery := lexicalSearchQuery(query)
+	candidateLimit := limit * 4
 	rows, err := store.database.QueryContext(ctx, `
+		WITH semantic_candidates AS (
+			SELECT id, document_name, location, chunk_index, chunk_text, embedding,
+			       ROW_NUMBER() OVER (ORDER BY embedding <=> $2::vector) AS rank_position
+			FROM document_chunks
+			WHERE owner_id = $1
+			ORDER BY embedding <=> $2::vector
+			LIMIT $4
+		),
+		keyword_candidates AS (
+			SELECT id, document_name, location, chunk_index, chunk_text, embedding,
+			       ROW_NUMBER() OVER (
+			           ORDER BY ts_rank_cd(
+			               to_tsvector('simple', chunk_text),
+			               to_tsquery('simple', NULLIF($3, ''))
+			           ) DESC
+			       ) AS rank_position
+			FROM document_chunks
+			WHERE owner_id = $1
+			  AND to_tsvector('simple', chunk_text)
+			      @@ to_tsquery('simple', NULLIF($3, ''))
+			ORDER BY ts_rank_cd(
+			    to_tsvector('simple', chunk_text),
+			    to_tsquery('simple', NULLIF($3, ''))
+			) DESC
+			LIMIT $4
+		),
+		ranked_candidates AS (
+			SELECT id, document_name, location, chunk_index, chunk_text,
+			       1 - (embedding <=> $2::vector) AS similarity,
+			       1.0 / (60 + rank_position) AS reciprocal_rank
+			FROM semantic_candidates
+			UNION ALL
+			SELECT id, document_name, location, chunk_index, chunk_text,
+			       1 - (embedding <=> $2::vector) AS similarity,
+			       1.0 / (60 + rank_position) AS reciprocal_rank
+			FROM keyword_candidates
+		)
 		SELECT document_name, location, chunk_index, chunk_text,
-		       1 - (embedding <=> $2::vector) AS similarity
-		FROM document_chunks
-		WHERE owner_id = $1
-		ORDER BY embedding <=> $2::vector
-		LIMIT $3`,
+		       MAX(similarity) AS similarity
+		FROM ranked_candidates
+		GROUP BY id, document_name, location, chunk_index, chunk_text
+		ORDER BY SUM(reciprocal_rank) DESC, MAX(similarity) DESC
+		LIMIT $5`,
 		userID,
 		vectorLiteral(embedding),
+		lexicalQuery,
+		candidateLimit,
 		limit,
 	)
 	if err != nil {
@@ -136,6 +200,23 @@ func (store *VectorStore) SearchChunks(
 			len(chunks), chunkTextBytes(chunks))
 	}
 	return chunks, nil
+}
+
+func lexicalSearchQuery(query string) string {
+	tokens := lexicalTokenPattern.FindAllString(strings.ToLower(query), -1)
+	terms := make([]string, 0, len(tokens))
+	seen := make(map[string]struct{}, len(tokens))
+	for _, token := range tokens {
+		if _, stopWord := lexicalStopWords[token]; stopWord {
+			continue
+		}
+		if _, duplicate := seen[token]; duplicate {
+			continue
+		}
+		seen[token] = struct{}{}
+		terms = append(terms, token)
+	}
+	return strings.Join(terms, " | ")
 }
 
 func chunkTextBytes(chunks []document.VectorChunk) int {

@@ -17,10 +17,10 @@ import (
 const (
 	maxDocuments           = 4
 	maxDocumentBytes       = 8 << 20
-	maxChunkCharacters     = 4_000
-	chunkOverlapCharacters = 400
-	maxRetrievedChunks     = 8
-	maxContextCharacters   = 30_000
+	maxChunkCharacters     = 600
+	chunkOverlapCharacters = 80
+	maxRetrievedChunks     = 3
+	maxContextCharacters   = 1_800
 )
 
 type Service interface {
@@ -43,7 +43,7 @@ type chunk struct {
 
 type vectorStore interface {
 	StoreChunks(context.Context, string, []document.VectorChunk) error
-	SearchChunks(context.Context, string, []float32, int) ([]document.VectorChunk, error)
+	SearchChunks(context.Context, string, []float32, string, int) ([]document.VectorChunk, error)
 }
 
 type service struct {
@@ -155,7 +155,13 @@ func (service *service) Process(
 	}
 
 	if userID != "" {
-		retrieved, err := service.store.SearchChunks(ctx, userID, queryVector, maxRetrievedChunks)
+		retrieved, err := service.store.SearchChunks(
+			ctx,
+			userID,
+			queryVector,
+			query,
+			maxRetrievedChunks,
+		)
 		if err != nil {
 			return nil, fmt.Errorf("search stored document vectors: %w", err)
 		}
