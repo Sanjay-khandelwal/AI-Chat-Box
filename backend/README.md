@@ -56,6 +56,12 @@ plus the 8,192-token output limit before calling Gemini, then settles against
 actual usage. PostgreSQL stores reservations and usage records; authenticated
 clients can read the balance and latest 100 usage entries from `GET /usage`.
 
+Authenticated users can manage additional account-specific system instructions
+with `GET /settings/system-prompt` and `PUT /settings/system-prompt`. The PUT
+body is `{"systemPrompt":"..."}`; an empty string resets to the built-in prompt.
+The value is limited to 12,000 characters and is added to the built-in
+instructions for that user's chat requests.
+
 The PostgreSQL integration test runs when `TEST_DATABASE_URL` points to a
 disposable PostgreSQL database. It checks migration idempotency and persisted
 auth and conversation operations.

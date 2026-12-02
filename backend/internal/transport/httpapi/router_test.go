@@ -1,0 +1,28 @@
+package httpapi
+
+import (
+	"log/slog"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+)
+
+func TestRouterRegistersSystemPromptSettingsEndpoints(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := NewRouter(
+		nil, nil, nil, nil, nil, nil, []string{"http://localhost:5173"}, slog.Default(),
+	)
+
+	routes := make(map[string]bool)
+	for _, route := range router.Routes() {
+		routes[route.Method+" "+route.Path] = true
+	}
+	for _, route := range []string{
+		"GET /settings/system-prompt",
+		"PUT /settings/system-prompt",
+	} {
+		if !routes[route] {
+			t.Errorf("router does not register %s", route)
+		}
+	}
+}

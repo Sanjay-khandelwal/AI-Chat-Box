@@ -70,7 +70,7 @@ export async function postFormData<TResponse>(
 export async function deleteResource(path: string): Promise<void> {
   const response = await sendRequest(path, { method: 'DELETE' })
   if (!response.ok) {
-    const payload = await readResponsePayload(response)
+    const payload = await readErrorPayload(response)
     throw new ApiError(
       getServerError(payload) ?? `Request failed with status ${response.status}.`,
       response.status,
@@ -81,7 +81,7 @@ export async function deleteResource(path: string): Promise<void> {
 export async function postResource(path: string): Promise<void> {
   const response = await sendRequest(path, { method: 'POST' })
   if (!response.ok) {
-    const payload = await readResponsePayload(response)
+    const payload = await readErrorPayload(response)
     throw new ApiError(
       getServerError(payload) ?? `Request failed with status ${response.status}.`,
       response.status,
@@ -103,7 +103,7 @@ export async function postEventStream(
   })
 
   if (!response.ok) {
-    const payload = await readResponsePayload(response)
+    const payload = await readErrorPayload(response)
     throw new ApiError(
       getServerError(payload) ?? `Request failed with status ${response.status}.`,
       response.status,
@@ -192,15 +192,15 @@ async function requestJson<TResponse>(
   isResponse: (value: unknown) => value is TResponse,
 ): Promise<TResponse> {
   const response = await sendRequest(path, init)
-  const payload = await readResponsePayload(response)
-
   if (!response.ok) {
+    const payload = await readErrorPayload(response)
     throw new ApiError(
       getServerError(payload) ?? `Request failed with status ${response.status}.`,
       response.status,
     )
   }
 
+  const payload = await readResponsePayload(response)
   if (!isResponse(payload)) {
     throw new ApiError('The server returned an unexpected response.', response.status)
   }
@@ -221,5 +221,13 @@ async function readResponsePayload(response: Response): Promise<unknown> {
     return await response.json()
   } catch {
     throw new ApiError('The server returned an invalid response.', response.status)
+  }
+}
+
+async function readErrorPayload(response: Response): Promise<unknown> {
+  try {
+    return await response.json()
+  } catch {
+    return undefined
   }
 }

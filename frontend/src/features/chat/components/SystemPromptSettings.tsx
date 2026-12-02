@@ -5,7 +5,7 @@ import {
 	updateSystemPromptSettings,
 	type SystemPromptSettings,
 } from '../api/settingsApi'
-import { getErrorMessage } from '../../../shared/api/ApiError'
+import { ApiError, getErrorMessage } from '../../../shared/api/ApiError'
 
 export function SystemPromptSettingsPanel() {
 	const [open, setOpen] = useState(false)
@@ -13,6 +13,13 @@ export function SystemPromptSettingsPanel() {
 	const [draft, setDraft] = useState('')
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState<string | null>(null)
+
+	function settingsErrorMessage(error: unknown): string {
+		if (error instanceof ApiError && error.status === 404) {
+			return 'System prompt settings are unavailable on this backend. Restart the backend and try again.'
+		}
+		return getErrorMessage(error)
+	}
 
 	async function openSettings() {
 		setOpen(true)
@@ -23,7 +30,7 @@ export function SystemPromptSettingsPanel() {
 			setSettings(value)
 			setDraft(value.systemPrompt)
 		} catch (loadError) {
-			setError(getErrorMessage(loadError))
+			setError(settingsErrorMessage(loadError))
 		} finally {
 			setBusy(false)
 		}
@@ -37,7 +44,7 @@ export function SystemPromptSettingsPanel() {
 			setSettings(value)
 			setOpen(false)
 		} catch (saveError) {
-			setError(getErrorMessage(saveError))
+			setError(settingsErrorMessage(saveError))
 		} finally {
 			setBusy(false)
 		}

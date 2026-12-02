@@ -46,16 +46,6 @@ export function CreditUsageCard({ summary }: CreditUsageCardProps) {
         </div>
       </div>
 
-      <div className="credit-token-totals" aria-label="Monthly token usage">
-        <div>
-          <span>Input tokens</span>
-          <strong>{summary.inputTokens.toLocaleString()}</strong>
-        </div>
-        <div>
-          <span>Output tokens</span>
-          <strong>{summary.outputTokens.toLocaleString()}</strong>
-        </div>
-      </div>
     </section>
   )
 }
