@@ -43,6 +43,22 @@ export async function postJson<TResponse>(
   )
 }
 
+export async function putJson<TResponse>(
+  path: string,
+  body: unknown,
+  isResponse: (value: unknown) => value is TResponse,
+): Promise<TResponse> {
+  return requestJson(
+    path,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    isResponse,
+  )
+}
+
 export async function postFormData<TResponse>(
   path: string,
   body: FormData,

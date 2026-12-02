@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import { ErrorNotice } from '../../../shared/components/ErrorNotice'
 import { useAuthStore } from '../../auth/store/authStore'
 import { CreditUsageCard } from '../components/CreditUsageCard'
+import { SystemPromptSettingsPanel } from '../components/SystemPromptSettings'
 import { ConversationSidebar } from '../components/ConversationSidebar'
 import { ChatComposer } from '../components/ChatComposer'
 import { ChatTranscript } from '../components/ChatTranscript'
@@ -70,6 +71,7 @@ export function ChatPage() {
             {authBusy ? 'Signing out…' : 'Sign out'}
           </button>
         </div>
+        <SystemPromptSettingsPanel />
         {usageSummary && <CreditUsageCard summary={usageSummary} />}
         <div className="sidebar-note">
           <strong>PostgreSQL storage</strong>

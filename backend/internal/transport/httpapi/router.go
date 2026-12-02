@@ -15,6 +15,7 @@ func NewRouter(
 	chatHandler *ChatHandler,
 	conversationHandler *ConversationHandler,
 	usageHandler *UsageHandler,
+	settingsHandler *SettingsHandler,
 	allowedOrigins []string,
 	logger *slog.Logger,
 ) *gin.Engine {
@@ -38,5 +39,7 @@ func NewRouter(
 	authenticated.DELETE("/conversations/:conversationID", conversationHandler.Delete)
 	authenticated.POST("/conversations/:conversationID/messages/stream", conversationHandler.StreamMessage)
 	authenticated.GET("/usage", usageHandler.Summary)
+	authenticated.GET("/settings/system-prompt", settingsHandler.GetSystemPrompt)
+	authenticated.PUT("/settings/system-prompt", settingsHandler.UpdateSystemPrompt)
 	return router
 }

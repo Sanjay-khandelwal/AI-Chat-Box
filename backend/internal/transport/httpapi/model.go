@@ -66,3 +66,13 @@ type UsageEntryResponse struct {
 	Model        string  `json:"model"`
 	CreatedAt    string  `json:"createdAt"`
 }
+
+type SystemPromptSettingsResponse struct {
+	SystemPrompt    string `json:"systemPrompt"`
+	UsesBasePrompt  bool   `json:"usesBasePrompt"`
+	MaxPromptLength int    `json:"maxPromptLength"`
+}
+
+type UpdateSystemPromptRequest struct {
+	SystemPrompt *string `json:"systemPrompt"`
+}

@@ -11,6 +11,7 @@ import (
 	conversationdomain "ai-chat-box/internal/domain/conversation"
 	"ai-chat-box/internal/domain/document"
 	"ai-chat-box/internal/domain/llm"
+	settingsdomain "ai-chat-box/internal/domain/settings"
 	usagedomain "ai-chat-box/internal/domain/usage"
 )
 
@@ -26,6 +27,10 @@ type documentContext interface {
 	Process(context.Context, string, string, string, []document.Upload) ([]document.Source, error)
 }
 
+type systemPromptStore interface {
+	Get(context.Context, string) (settingsdomain.Configuration, error)
+}
+
 type conversationStore interface {
 	Get(context.Context, string, string) (conversationdomain.Conversation, error)
 	AddMessage(context.Context, string, string, conversationdomain.Message) error
@@ -37,13 +42,14 @@ const (
 )
 
 type service struct {
-	responder       llm.Responder
-	systemPrompt    string
-	documentContext documentContext
-	conversations   conversationStore
-	usage           applicationusage.Service
-	tokenCounter    llm.TokenCounter
-	model           string
+	responder         llm.Responder
+	systemPrompt      string
+	documentContext   documentContext
+	systemPromptStore systemPromptStore
+	conversations     conversationStore
+	usage             applicationusage.Service
+	tokenCounter      llm.TokenCounter
+	model             string
 }
 
 var _ Service = (*service)(nil)
@@ -51,18 +57,20 @@ var _ Service = (*service)(nil)
 func NewService(
 	responder llm.Responder,
 	systemPrompt string,
+	systemPromptStore systemPromptStore,
 	documentContext documentContext,
 	conversations conversationStore,
 	usageService applicationusage.Service,
 	model string,
 ) Service {
 	current := &service{
-		responder:       responder,
-		systemPrompt:    systemPrompt,
-		documentContext: documentContext,
-		conversations:   conversations,
-		usage:           usageService,
-		model:           model,
+		responder:         responder,
+		systemPrompt:      systemPrompt,
+		systemPromptStore: systemPromptStore,
+		documentContext:   documentContext,
+		conversations:     conversations,
+		usage:             usageService,
+		model:             model,
 	}
 	if counter, ok := responder.(llm.TokenCounter); ok {
 		current.tokenCounter = counter
@@ -359,6 +367,17 @@ func (service *service) preparePrompt(
 		return llm.Prompt{}, nil, ErrEmptyMessage
 	}
 	prompt.SystemInstruction = service.systemPrompt
+	if userID != "" && service.systemPromptStore != nil {
+		configuration, err := service.systemPromptStore.Get(ctx, userID)
+		if err != nil {
+			return llm.Prompt{}, nil, fmt.Errorf("load system prompt settings: %w", err)
+		}
+		if strings.TrimSpace(configuration.SystemPrompt) != "" {
+			prompt.SystemInstruction = strings.TrimSpace(service.systemPrompt) +
+				"\n\n## Additional User System Instructions\n" +
+				strings.TrimSpace(configuration.SystemPrompt)
+		}
+	}
 
 	var sources []llm.Source
 	if len(uploads) > 0 || userID != "" {
