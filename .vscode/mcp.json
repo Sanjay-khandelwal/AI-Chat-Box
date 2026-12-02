@@ -1,0 +1,21 @@
+{
+  "inputs": [
+    {
+      "id": "postgresDatabaseUrl",
+      "type": "promptString",
+      "description": "Paste DATABASE_URL from backend/.env",
+      "password": true
+    }
+  ],
+  "servers": {
+    "postgres-mcp": {
+      "type": "stdio",
+      "command": "go",
+      "args": ["run", "./cmd/server"],
+      "cwd": "${workspaceFolder}/postgres-mcp",
+      "env": {
+        "DATABASE_URL": "${input:postgresDatabaseUrl}"
+      }
+    }
+  }
+}

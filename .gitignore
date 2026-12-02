@@ -24,6 +24,7 @@ pnpm-debug.log*
 # Editor and operating system files
 .vscode/*
 !.vscode/extensions.json
+!.vscode/mcp.json
 .idea/
 .DS_Store
 Thumbs.db
