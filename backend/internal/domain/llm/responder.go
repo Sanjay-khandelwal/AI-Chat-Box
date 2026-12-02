@@ -18,5 +18,4 @@ type Embedder interface {
 
 type TokenCounter interface {
 	CountPromptTokens(context.Context, Prompt) (int64, error)
-	CountOutputTokens(context.Context, string) (int64, error)
 }

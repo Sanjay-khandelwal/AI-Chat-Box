@@ -260,10 +260,6 @@ func (client *GeminiClient) CountPromptTokens(ctx context.Context, prompt llm.Pr
 	return client.countTokens(ctx, client.endpoint, payload)
 }
 
-func (client *GeminiClient) CountOutputTokens(ctx context.Context, text string) (int64, error) {
-	return client.CountPromptTokens(ctx, llm.Prompt{Text: text})
-}
-
 func (client *GeminiClient) countTokens(
 	ctx context.Context,
 	modelEndpoint string,
@@ -299,7 +295,7 @@ func (client *GeminiClient) countTokens(
 	if err := json.Unmarshal(body, &result); err != nil {
 		return 0, fmt.Errorf("decode Gemini token count response: %w", err)
 	}
-	if result.TotalTokens < 0 {
+	if result.TotalTokens <= 0 {
 		return 0, errors.New("Gemini returned an invalid token count")
 	}
 	return result.TotalTokens, nil

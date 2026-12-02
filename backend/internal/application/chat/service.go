@@ -224,7 +224,7 @@ func (service *service) generate(
 		return llm.Response{}, fmt.Errorf("generate chat reply: %w", err)
 	}
 	response.References = citedReferences(response.Text, sources)
-	if err := service.settleGeneration(ctx, reservation, inputTokens, response.Usage, response.Text); err != nil {
+	if err := service.settleGeneration(ctx, reservation, inputTokens, response.Usage); err != nil {
 		return llm.Response{}, err
 	}
 	return response, nil
@@ -266,13 +266,13 @@ func (service *service) streamReserved(
 				streamErr = errors.Join(streamErr, releaseErr)
 			}
 		} else if settleErr := service.settleGeneration(
-			ctx, reservation, inputTokens, response.Usage, partial.String(),
+			ctx, reservation, inputTokens, response.Usage,
 		); settleErr != nil {
 			streamErr = errors.Join(streamErr, settleErr)
 		}
 		return llm.Response{}, partial.String(), streamErr
 	}
-	if err := service.settleGeneration(ctx, reservation, inputTokens, response.Usage, response.Text); err != nil {
+	if err := service.settleGeneration(ctx, reservation, inputTokens, response.Usage); err != nil {
 		return llm.Response{}, partial.String(), err
 	}
 	return response, partial.String(), nil
@@ -305,7 +305,6 @@ func (service *service) settleGeneration(
 	reservation usagedomain.Reservation,
 	inputTokens int64,
 	reported llm.TokenUsage,
-	text string,
 ) error {
 	if reservation.ID == "" {
 		return nil
@@ -314,17 +313,6 @@ func (service *service) settleGeneration(
 		inputTokens = reported.InputTokens
 	}
 	outputTokens := reported.OutputTokens
-	if outputTokens == 0 && text != "" {
-		var err error
-		outputTokens, err = service.tokenCounter.CountOutputTokens(ctx, text)
-		if err != nil {
-			countErr := fmt.Errorf("count Gemini response tokens: %w", err)
-			if releaseErr := service.releaseReservation(ctx, reservation); releaseErr != nil {
-				return errors.Join(countErr, releaseErr)
-			}
-			return countErr
-		}
-	}
 	if err := service.usage.Settle(ctx, reservation, inputTokens, outputTokens, service.model); err != nil {
 		if releaseErr := service.releaseReservation(ctx, reservation); releaseErr != nil {
 			return errors.Join(err, releaseErr)
