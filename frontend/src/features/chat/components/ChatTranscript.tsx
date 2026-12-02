@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { ChatMessage } from '../model/chat'
 import { AssistantMessage } from './AssistantMessage'
+import { RobotAvatarIcon } from './RobotAvatarIcon'
 import { UserMessage } from './UserMessage'
 
 interface ChatTranscriptProps {
@@ -50,8 +51,8 @@ export function ChatTranscript({ messages, isSending, statusMessage }: ChatTrans
   if (messages.length === 0 && !isSending) {
     return (
       <section className="transcript empty-state" aria-label="Conversation">
-        <div className="empty-icon" aria-hidden="true">
-          ✦
+        <div className="empty-icon" role="img" aria-label="AI assistant">
+          <RobotAvatarIcon />
         </div>
         <h2>What can I help with?</h2>
         <p>Ask a question, explore an idea, or get help with something you are working on.</p>

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { ErrorNotice } from '../../../shared/components/ErrorNotice'
+import { RobotAvatarIcon } from '../../chat/components/RobotAvatarIcon'
 import { useChatStore } from '../../chat/store/chatStore'
 import { useAuthStore } from '../store/authStore'
 
@@ -45,7 +46,9 @@ export function AuthForm({ mode }: AuthFormProps) {
     <main className="auth-shell">
       <section className="auth-card" aria-labelledby="auth-title">
         <Link className="brand auth-brand" to="/chat">
-          <span className="brand-mark" aria-hidden="true">✦</span>
+          <span className="brand-mark brand-mark-robot" aria-hidden="true">
+            <RobotAvatarIcon />
+          </span>
           <span>AI Chat Box</span>
         </Link>
         <h1 id="auth-title">{isRegister ? 'Create your account' : 'Welcome back'}</h1>

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import type { ChatReference } from '../model/chat'
 import { MessageReferences } from './MessageReferences'
 import { ResponseSection } from './ResponseSection'
+import { RobotAvatarIcon } from './RobotAvatarIcon'
 import { splitResponseSections } from './responseSections'
 
 interface AssistantMessageProps {
@@ -37,8 +38,10 @@ export function AssistantMessage({
 
   return (
     <article className="message-row message-row-assistant">
-      <div className="message-avatar" aria-hidden="true">
-        AI
+      <div className="message-avatar message-avatar-assistant" role="img" aria-label="AI assistant">
+        <span className="assistant-avatar-robot">
+          <RobotAvatarIcon />
+        </span>
       </div>
       <div className="message-content">
         <div className="assistant-message-actions">

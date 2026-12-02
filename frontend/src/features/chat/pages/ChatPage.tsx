@@ -7,6 +7,7 @@ import { SystemPromptSettingsPanel } from '../components/SystemPromptSettings'
 import { ConversationSidebar } from '../components/ConversationSidebar'
 import { ChatComposer } from '../components/ChatComposer'
 import { ChatTranscript } from '../components/ChatTranscript'
+import { RobotAvatarIcon } from '../components/RobotAvatarIcon'
 import { useChatStore } from '../store/chatStore'
 
 export function ChatPage() {
@@ -52,8 +53,8 @@ export function ChatPage() {
     <div className="app-shell">
       <aside className="sidebar">
         <NavLink className="brand" to="/chat">
-          <span className="brand-mark" aria-hidden="true">
-            ✦
+          <span className="brand-mark brand-mark-robot" role="img" aria-label="AI Chat Box">
+            <RobotAvatarIcon />
           </span>
           <span>AI Chat Box</span>
         </NavLink>

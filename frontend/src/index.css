@@ -102,6 +102,16 @@ a {
   font-size: 18px;
 }
 
+.brand-mark-robot {
+  border-radius: 50%;
+  background: transparent;
+}
+
+.brand-mark-robot svg {
+  width: 35px;
+  height: 35px;
+}
+
 .nav-label {
   padding: 0 11px 10px;
   color: #9aa39d;
@@ -293,8 +303,8 @@ a {
 }
 
 .nav-link-active {
-  background: #eaf5ef;
-  color: var(--brand-dark);
+  background: #e4efff;
+  color: #2563eb;
 }
 
 .nav-link[aria-disabled='true'] {
@@ -840,9 +850,12 @@ a {
   margin-bottom: 16px;
   place-items: center;
   border-radius: 18px;
-  background: #eaf5ef;
-  color: var(--brand);
-  font-size: 25px;
+  background: #e4f1ff;
+}
+
+.empty-icon svg {
+  width: 46px;
+  height: 46px;
 }
 
 .empty-state h2 {
@@ -866,7 +879,7 @@ a {
 }
 
 .message-row-user {
-  flex-direction: row-reverse;
+  justify-content: flex-end;
 }
 
 .message-avatar {
@@ -875,11 +888,39 @@ a {
   height: 30px;
   flex: 0 0 30px;
   place-items: center;
-  border-radius: 10px;
+  border-radius: 50%;
   background: #eaf5ef;
   color: var(--brand-dark);
   font-size: 12px;
   font-weight: 700;
+}
+
+.message-avatar svg {
+  width: 22px;
+  height: 22px;
+}
+
+.message-avatar-assistant {
+  width: 40px;
+  height: 40px;
+  flex-basis: 40px;
+  border-radius: 0;
+  background: transparent;
+}
+
+.assistant-avatar-robot {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  place-items: center;
+  border-radius: 50%;
+  background: #e4f1ff;
+}
+
+.assistant-avatar-robot svg {
+  width: 36px;
+  height: 36px;
 }
 
 .message-content {
@@ -888,8 +929,8 @@ a {
 }
 
 .message-row-user .message-avatar {
-  background: #edf0f2;
-  color: #47534d;
+  background: #e4efff;
+  color: #2563eb;
 }
 
 .message-bubble {
@@ -921,16 +962,16 @@ a {
 
 .copy-response-button {
   padding: 5px 9px;
-  border: 1px solid var(--line);
+  border: 1px solid #d5e5ff;
   border-radius: 7px;
   background: var(--surface);
-  color: var(--brand-dark);
+  color: #2563eb;
   font-size: 11px;
   font-weight: 600;
 }
 
 .copy-response-button:hover:not(:disabled) {
-  background: #f3f8f4;
+  background: #f2f6ff;
 }
 
 .copy-response-error {
@@ -941,9 +982,9 @@ a {
 .assistant-section-card,
 .message-references-card {
   padding: 13px 15px;
-  border: 1px solid var(--line);
+  border: 1px solid #dce8f8;
   border-radius: 12px;
-  background: var(--surface-muted);
+  background: #f5f8ff;
   color: #29362f;
   font-size: 14px;
   line-height: 1.65;
@@ -1120,9 +1161,10 @@ a {
 }
 
 .message-row-user .message-bubble {
-  border-color: #d3eadc;
+  border-color: #d5e5ff;
   border-radius: 14px 4px 14px 14px;
-  background: #edf8f1;
+  background: #e6efff;
+  color: #17233b;
   white-space: pre-wrap;
 }
 
