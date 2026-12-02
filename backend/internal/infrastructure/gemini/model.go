@@ -7,7 +7,6 @@ type geminiRequest struct {
 }
 
 type geminiTokenCountRequest struct {
-	Contents               []geminiContent                         `json:"contents,omitempty"`
 	GenerateContentRequest *geminiTokenCountGenerateContentRequest `json:"generateContentRequest,omitempty"`
 }
 

@@ -23,7 +23,7 @@ type Service interface {
 }
 
 type documentContext interface {
-	Process(context.Context, string, string, []document.Upload) ([]document.Source, error)
+	Process(context.Context, string, string, string, []document.Upload) ([]document.Source, error)
 }
 
 type conversationStore interface {
@@ -76,7 +76,7 @@ func (service *service) Send(
 	prompt llm.Prompt,
 	uploads []document.Upload,
 ) (llm.Response, error) {
-	prompt, sources, err := service.preparePrompt(ctx, userID, prompt, uploads)
+	prompt, sources, err := service.preparePrompt(ctx, userID, "", prompt, uploads)
 	if err != nil {
 		return llm.Response{}, err
 	}
@@ -90,7 +90,7 @@ func (service *service) Stream(
 	uploads []document.Upload,
 	onChunk func(string) error,
 ) (llm.Response, error) {
-	prompt, sources, err := service.preparePrompt(ctx, userID, prompt, uploads)
+	prompt, sources, err := service.preparePrompt(ctx, userID, "", prompt, uploads)
 	if err != nil {
 		return llm.Response{}, err
 	}
@@ -167,7 +167,7 @@ func (service *service) prepareConversationPrompt(
 		return llm.Prompt{}, nil, conversationdomain.Message{}, conversationdomain.ErrMessageLimit
 	}
 	prompt.History = historyFromMessages(conversation.Messages)
-	prompt, sources, err := service.preparePrompt(ctx, userID, prompt, uploads)
+	prompt, sources, err := service.preparePrompt(ctx, userID, conversationID, prompt, uploads)
 	if err != nil {
 		return llm.Prompt{}, nil, conversationdomain.Message{}, err
 	}
@@ -362,6 +362,7 @@ func (service *service) streamPrepared(
 func (service *service) preparePrompt(
 	ctx context.Context,
 	userID string,
+	conversationID string,
 	prompt llm.Prompt,
 	uploads []document.Upload,
 ) (llm.Prompt, []llm.Source, error) {
@@ -389,6 +390,7 @@ func (service *service) preparePrompt(
 			documentSources, err := service.documentContext.Process(
 				ctx,
 				userID,
+				conversationID,
 				prompt.Text,
 				uploads,
 			)

@@ -260,17 +260,6 @@ func (client *GeminiClient) CountPromptTokens(ctx context.Context, prompt llm.Pr
 	return client.countTokens(ctx, client.endpoint, payload)
 }
 
-func (client *GeminiClient) CountEmbeddingTokens(ctx context.Context, texts []string) (int64, error) {
-	if len(texts) == 0 {
-		return 0, nil
-	}
-	contents := make([]geminiContent, 0, len(texts))
-	for _, text := range texts {
-		contents = append(contents, geminiContent{Parts: []geminiPart{{Text: text}}})
-	}
-	return client.countTokens(ctx, client.embeddingEndpoint, geminiTokenCountRequest{Contents: contents})
-}
-
 func (client *GeminiClient) CountOutputTokens(ctx context.Context, text string) (int64, error) {
 	return client.CountPromptTokens(ctx, llm.Prompt{Text: text})
 }

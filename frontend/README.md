@@ -61,10 +61,11 @@ tables, links, and code blocks are rendered within those cards. Cited sources
 appear in their own component below the response.
 
 Each account receives 50 credits per UTC calendar month. Input and output tokens
-are charged separately at 0.1 credits per 1,000 tokens. Input includes Gemini
-embedding requests and the full chat prompt; output uses Gemini's reported token
-usage. The app reserves enough credits for the prompt and up to 8,192 output
-tokens before generation, then settles the reservation using actual usage.
+are charged separately at 0.1 credits per 1,000 tokens. Input charges count the
+full prompt sent to Gemini to generate the response; document and query
+embedding tokens are excluded. Output uses Gemini's reported token usage. The
+app reserves enough credits for the prompt and up to 8,192 output tokens before
+generation, then settles the reservation using actual usage.
 Current balance and recent usage are available in the chat sidebar and at
 `GET /usage`.
 

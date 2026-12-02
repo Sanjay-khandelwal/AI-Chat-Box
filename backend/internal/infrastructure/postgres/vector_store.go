@@ -37,6 +37,7 @@ func NewVectorStore(database *sql.DB) *VectorStore {
 func (store *VectorStore) StoreChunks(
 	ctx context.Context,
 	userID string,
+	conversationID string,
 	chunks []document.VectorChunk,
 ) error {
 	if userID == "" {
@@ -60,28 +61,62 @@ func (store *VectorStore) StoreChunks(
 				)
 			}
 			if _, replaced := replacedDocuments[chunk.DocumentName]; !replaced {
-				if _, err := tx.ExecContext(ctx, `
-					DELETE FROM document_chunks
-					WHERE owner_id = $1 AND document_name = $2`,
-					userID,
-					chunk.DocumentName,
-				); err != nil {
+				var err error
+				if conversationID == "" {
+					_, err = tx.ExecContext(ctx, `
+						DELETE FROM document_chunks
+						WHERE owner_id = $1
+						  AND conversation_id IS NULL
+						  AND document_name = $2`,
+						userID,
+						chunk.DocumentName,
+					)
+				} else {
+					_, err = tx.ExecContext(ctx, `
+						DELETE FROM document_chunks
+						WHERE owner_id = $1
+						  AND conversation_id = $2::uuid
+						  AND document_name = $3`,
+						userID,
+						conversationID,
+						chunk.DocumentName,
+					)
+				}
+				if err != nil {
 					return fmt.Errorf("replace document vector chunks: %w", err)
 				}
 				replacedDocuments[chunk.DocumentName] = struct{}{}
 			}
-			if _, err := tx.ExecContext(ctx, `
+			var err error
+			if conversationID == "" {
+				_, err = tx.ExecContext(ctx, `
 				INSERT INTO document_chunks (
-					owner_id, document_name, location, chunk_index, chunk_text, embedding
+					owner_id, conversation_id, document_name, location, chunk_index, chunk_text, embedding
 				)
-				VALUES ($1, $2, $3, $4, $5, $6::vector)`,
-				userID,
-				chunk.DocumentName,
-				chunk.Location,
-				chunk.Index,
-				chunk.Text,
-				vectorLiteral(chunk.Embedding),
-			); err != nil {
+				VALUES ($1, NULL, $2, $3, $4, $5, $6::vector)`,
+					userID,
+					chunk.DocumentName,
+					chunk.Location,
+					chunk.Index,
+					chunk.Text,
+					vectorLiteral(chunk.Embedding),
+				)
+			} else {
+				_, err = tx.ExecContext(ctx, `
+				INSERT INTO document_chunks (
+					owner_id, conversation_id, document_name, location, chunk_index, chunk_text, embedding
+				)
+				VALUES ($1, $2::uuid, $3, $4, $5, $6, $7::vector)`,
+					userID,
+					conversationID,
+					chunk.DocumentName,
+					chunk.Location,
+					chunk.Index,
+					chunk.Text,
+					vectorLiteral(chunk.Embedding),
+				)
+			}
+			if err != nil {
 				return fmt.Errorf("insert document vector chunk: %w", err)
 			}
 		}
@@ -99,6 +134,7 @@ func (store *VectorStore) StoreChunks(
 func (store *VectorStore) SearchChunks(
 	ctx context.Context,
 	userID string,
+	conversationID string,
 	embedding []float32,
 	query string,
 	limit int,
@@ -129,6 +165,8 @@ func (store *VectorStore) SearchChunks(
 			       ROW_NUMBER() OVER (ORDER BY embedding <=> $2::vector) AS rank_position
 			FROM document_chunks
 			WHERE owner_id = $1
+			  AND (($6 = '' AND conversation_id IS NULL)
+			       OR conversation_id = NULLIF($6, '')::uuid)
 			ORDER BY embedding <=> $2::vector
 			LIMIT $4
 		),
@@ -142,6 +180,8 @@ func (store *VectorStore) SearchChunks(
 			       ) AS rank_position
 			FROM document_chunks
 			WHERE owner_id = $1
+			  AND (($6 = '' AND conversation_id IS NULL)
+			       OR conversation_id = NULLIF($6, '')::uuid)
 			  AND to_tsvector('simple', chunk_text)
 			      @@ to_tsquery('simple', NULLIF($3, ''))
 			ORDER BY ts_rank_cd(
@@ -172,6 +212,7 @@ func (store *VectorStore) SearchChunks(
 		lexicalQuery,
 		candidateLimit,
 		limit,
+		conversationID,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("query document vector chunks: %w", err)

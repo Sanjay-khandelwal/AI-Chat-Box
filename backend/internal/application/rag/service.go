@@ -11,9 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	applicationusage "ai-chat-box/internal/application/usage"
 	"ai-chat-box/internal/domain/document"
-	usagedomain "ai-chat-box/internal/domain/usage"
 )
 
 const (
@@ -26,13 +24,12 @@ const (
 )
 
 type Service interface {
-	Process(context.Context, string, string, []document.Upload) ([]document.Source, error)
+	Process(context.Context, string, string, string, []document.Upload) ([]document.Source, error)
 }
 
 type embedder interface {
 	EmbedQuery(context.Context, string) ([]float32, error)
 	EmbedBatch(context.Context, []string) ([][]float32, error)
-	CountEmbeddingTokens(context.Context, []string) (int64, error)
 }
 
 type chunk struct {
@@ -44,15 +41,14 @@ type chunk struct {
 }
 
 type vectorStore interface {
-	StoreChunks(context.Context, string, []document.VectorChunk) error
-	SearchChunks(context.Context, string, []float32, string, int) ([]document.VectorChunk, error)
+	StoreChunks(context.Context, string, string, []document.VectorChunk) error
+	SearchChunks(context.Context, string, string, []float32, string, int) ([]document.VectorChunk, error)
 }
 
 type service struct {
 	embedder  embedder
 	extractor document.Extractor
 	store     vectorStore
-	usage     applicationusage.Service
 }
 
 var _ Service = (*service)(nil)
@@ -61,19 +57,18 @@ func NewService(
 	embedder embedder,
 	extractor document.Extractor,
 	store vectorStore,
-	usageService applicationusage.Service,
 ) Service {
 	return &service{
 		embedder:  embedder,
 		extractor: extractor,
 		store:     store,
-		usage:     usageService,
 	}
 }
 
 func (service *service) Process(
 	ctx context.Context,
 	userID string,
+	conversationID string,
 	query string,
 	uploads []document.Upload,
 ) ([]document.Source, error) {
@@ -119,24 +114,12 @@ func (service *service) Process(
 		for index := range chunks {
 			texts[index] = chunks[index].text
 		}
-		reservation, inputTokens, err := service.reserveEmbedding(ctx, userID, texts)
-		if err != nil {
-			return nil, err
-		}
 		if ragDebugEnabled() {
 			fmt.Println("[RAG DEBUG] document text before embedding:", texts)
 		}
 		vectors, err := service.embedder.EmbedBatch(ctx, texts)
 		if err != nil {
-			if reservation.ID != "" {
-				if releaseErr := service.usage.Release(ctx, reservation); releaseErr != nil {
-					return nil, errors.Join(fmt.Errorf("embed document chunks: %w", err), releaseErr)
-				}
-			}
 			return nil, fmt.Errorf("embed document chunks: %w", err)
-		}
-		if err := service.settleEmbedding(ctx, reservation, inputTokens); err != nil {
-			return nil, err
 		}
 		if len(vectors) != len(chunks) {
 			return nil, fmt.Errorf("embedder returned %d vectors for %d chunks", len(vectors), len(chunks))
@@ -163,7 +146,7 @@ func (service *service) Process(
 				Embedding:    current.vector,
 			})
 		}
-		if err := service.store.StoreChunks(ctx, userID, storedChunks); err != nil {
+		if err := service.store.StoreChunks(ctx, userID, conversationID, storedChunks); err != nil {
 			return nil, fmt.Errorf("store document vectors: %w", err)
 		}
 	}
@@ -171,21 +154,9 @@ func (service *service) Process(
 	if ragDebugEnabled() {
 		fmt.Println("[RAG DEBUG] query before embedding:", query)
 	}
-	queryReservation, queryTokens, err := service.reserveEmbedding(ctx, userID, []string{query})
-	if err != nil {
-		return nil, err
-	}
 	queryVector, err := service.embedder.EmbedQuery(ctx, query)
 	if err != nil {
-		if queryReservation.ID != "" {
-			if releaseErr := service.usage.Release(ctx, queryReservation); releaseErr != nil {
-				return nil, errors.Join(fmt.Errorf("embed RAG query: %w", err), releaseErr)
-			}
-		}
 		return nil, fmt.Errorf("embed RAG query: %w", err)
-	}
-	if err := service.settleEmbedding(ctx, queryReservation, queryTokens); err != nil {
-		return nil, err
 	}
 	if ragDebugEnabled() {
 		fmt.Println("[RAG DEBUG] query vector after embedding:", queryVector)
@@ -195,6 +166,7 @@ func (service *service) Process(
 		retrieved, err := service.store.SearchChunks(
 			ctx,
 			userID,
+			conversationID,
 			queryVector,
 			query,
 			maxRetrievedChunks,
@@ -238,42 +210,6 @@ func (service *service) Process(
 		return nil, document.ErrContextTooLarge
 	}
 	return sources, nil
-}
-
-func (service *service) reserveEmbedding(
-	ctx context.Context,
-	userID string,
-	texts []string,
-) (usagedomain.Reservation, int64, error) {
-	if userID == "" || service.usage == nil {
-		return usagedomain.Reservation{}, 0, nil
-	}
-	tokens, err := service.embedder.CountEmbeddingTokens(ctx, texts)
-	if err != nil {
-		return usagedomain.Reservation{}, 0, fmt.Errorf("count embedding tokens: %w", err)
-	}
-	reservation, err := service.usage.Reserve(ctx, userID, tokens, 0)
-	if err != nil {
-		return usagedomain.Reservation{}, 0, err
-	}
-	return reservation, tokens, nil
-}
-
-func (service *service) settleEmbedding(
-	ctx context.Context,
-	reservation usagedomain.Reservation,
-	tokens int64,
-) error {
-	if reservation.ID == "" {
-		return nil
-	}
-	if err := service.usage.Settle(ctx, reservation, tokens, 0, "gemini-embedding"); err != nil {
-		if releaseErr := service.usage.Release(ctx, reservation); releaseErr != nil {
-			return errors.Join(fmt.Errorf("record embedding usage: %w", err), releaseErr)
-		}
-		return fmt.Errorf("record embedding usage: %w", err)
-	}
-	return nil
 }
 
 func sourcesFromStoredChunks(chunks []document.VectorChunk) []document.Source {

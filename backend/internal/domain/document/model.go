@@ -45,6 +45,6 @@ type VectorChunk struct {
 }
 
 type VectorStore interface {
-	StoreChunks(context.Context, string, []VectorChunk) error
-	SearchChunks(context.Context, string, []float32, string, int) ([]VectorChunk, error)
+	StoreChunks(context.Context, string, string, []VectorChunk) error
+	SearchChunks(context.Context, string, string, []float32, string, int) ([]VectorChunk, error)
 }

@@ -60,7 +60,6 @@ func run() error {
 		generator,
 		documentExtractor,
 		postgres.NewVectorStore(database),
-		usageService,
 	)
 	authService := applicationauth.NewService(postgres.NewAuthRepository(database))
 	conversationService := applicationconversation.NewService(postgres.NewConversationRepository(database))

@@ -27,10 +27,6 @@ func (fakeEmbedder) EmbedBatch(_ context.Context, texts []string) ([][]float32, 
 	return vectors, nil
 }
 
-func (fakeEmbedder) CountEmbeddingTokens(_ context.Context, texts []string) (int64, error) {
-	return int64(len(texts)), nil
-}
-
 type fakeExtractor struct{}
 
 func (fakeExtractor) Extract(context.Context, document.Upload) ([]document.Excerpt, error) {
@@ -41,29 +37,32 @@ func (fakeExtractor) Extract(context.Context, document.Upload) ([]document.Excer
 }
 
 type fakeVectorStore struct {
-	chunksByOwner map[string][]document.VectorChunk
+	chunksByConversation map[string][]document.VectorChunk
 }
 
 func (store *fakeVectorStore) StoreChunks(
 	_ context.Context,
 	owner string,
+	conversation string,
 	chunks []document.VectorChunk,
 ) error {
-	if store.chunksByOwner == nil {
-		store.chunksByOwner = make(map[string][]document.VectorChunk)
+	if store.chunksByConversation == nil {
+		store.chunksByConversation = make(map[string][]document.VectorChunk)
 	}
-	store.chunksByOwner[owner] = append(store.chunksByOwner[owner], chunks...)
+	key := owner + "/" + conversation
+	store.chunksByConversation[key] = append(store.chunksByConversation[key], chunks...)
 	return nil
 }
 
 func (store *fakeVectorStore) SearchChunks(
 	_ context.Context,
 	owner string,
+	conversation string,
 	query []float32,
 	_ string,
 	limit int,
 ) ([]document.VectorChunk, error) {
-	chunks := append([]document.VectorChunk(nil), store.chunksByOwner[owner]...)
+	chunks := append([]document.VectorChunk(nil), store.chunksByConversation[owner+"/"+conversation]...)
 	for index := range chunks {
 		chunks[index].Score = cosineSimilarity(query, chunks[index].Embedding)
 	}
@@ -77,10 +76,11 @@ func (store *fakeVectorStore) SearchChunks(
 }
 
 func TestProcessRetrievesRelevantChunk(t *testing.T) {
-	service := NewService(fakeEmbedder{}, fakeExtractor{}, nil, nil)
+	service := NewService(fakeEmbedder{}, fakeExtractor{}, nil)
 
 	sources, err := service.Process(
 		context.Background(),
+		"",
 		"",
 		"How does authentication work?",
 		[]document.Upload{{Name: "guide.txt", Content: []byte("test")}},
@@ -100,12 +100,13 @@ func TestProcessRetrievesRelevantChunk(t *testing.T) {
 
 func TestProcessRetrievesPriorOwnerDocumentsWithoutUploads(t *testing.T) {
 	store := &fakeVectorStore{}
-	service := NewService(fakeEmbedder{}, fakeExtractor{}, store, nil)
+	service := NewService(fakeEmbedder{}, fakeExtractor{}, store)
 	ctx := context.Background()
 
 	_, err := service.Process(
 		ctx,
 		"user-1",
+		"conversation-1",
 		"How does authentication work?",
 		[]document.Upload{{Name: "guide.txt", Content: []byte("test")}},
 	)
@@ -113,7 +114,7 @@ func TestProcessRetrievesPriorOwnerDocumentsWithoutUploads(t *testing.T) {
 		t.Fatalf("Process upload returned error: %v", err)
 	}
 
-	sources, err := service.Process(ctx, "user-1", "How does authentication work?", nil)
+	sources, err := service.Process(ctx, "user-1", "conversation-1", "How does authentication work?", nil)
 	if err != nil {
 		t.Fatalf("Process retrieval returned error: %v", err)
 	}
@@ -124,6 +125,7 @@ func TestProcessRetrievesPriorOwnerDocumentsWithoutUploads(t *testing.T) {
 	otherOwnerSources, err := service.Process(
 		ctx,
 		"user-2",
+		"conversation-2",
 		"How does authentication work?",
 		nil,
 	)
@@ -132,6 +134,20 @@ func TestProcessRetrievesPriorOwnerDocumentsWithoutUploads(t *testing.T) {
 	}
 	if len(otherOwnerSources) != 0 {
 		t.Fatalf("expected no cross-owner documents, got %+v", otherOwnerSources)
+	}
+
+	otherConversationSources, err := service.Process(
+		ctx,
+		"user-1",
+		"conversation-2",
+		"How does authentication work?",
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("Process for another conversation returned error: %v", err)
+	}
+	if len(otherConversationSources) != 0 {
+		t.Fatalf("expected no cross-conversation documents, got %+v", otherConversationSources)
 	}
 }
 

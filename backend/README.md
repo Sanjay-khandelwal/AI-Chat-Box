@@ -50,11 +50,11 @@ related passages while keeping context small.
 
 Each account gets 50 credits per UTC calendar month. Input and output are
 charged separately at 0.1 credits per 1,000 provider-counted tokens. Input
-includes document/query embeddings and the complete chat prompt. Generation
-reserves prompt tokens plus the 8,192-token output limit before calling Gemini,
-then settles against actual usage. PostgreSQL stores reservations and usage
-records; authenticated clients can read the balance and latest 100 usage
-entries from `GET /usage`.
+counts only the complete chat-generation prompt; document and query embedding
+tokens are excluded from user credit usage. Generation reserves prompt tokens
+plus the 8,192-token output limit before calling Gemini, then settles against
+actual usage. PostgreSQL stores reservations and usage records; authenticated
+clients can read the balance and latest 100 usage entries from `GET /usage`.
 
 The PostgreSQL integration test runs when `TEST_DATABASE_URL` points to a
 disposable PostgreSQL database. It checks migration idempotency and persisted
