@@ -3,7 +3,7 @@
     {
       "id": "postgresDatabaseUrl",
       "type": "promptString",
-      "description": "Paste DATABASE_URL from backend/.env",
+      "description": "Enter your own PostgreSQL connection URL for this local VS Code session",
       "password": true
     }
   ],

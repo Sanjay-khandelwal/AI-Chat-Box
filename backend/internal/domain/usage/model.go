@@ -40,6 +40,7 @@ type Summary struct {
 type Repository interface {
 	Summary(context.Context, string, time.Time) (Summary, error)
 	Reserve(context.Context, string, int64, int64, time.Time) (Reservation, error)
+	Extend(context.Context, Reservation, int64, int64) error
 	Settle(context.Context, Reservation, int64, int64, string) error
 	Release(context.Context, Reservation) error
 }

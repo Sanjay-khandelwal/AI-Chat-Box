@@ -73,6 +73,15 @@ export function ChatPage() {
           </button>
         </div>
         <SystemPromptSettingsPanel />
+        <NavLink
+          to="/settings/mcp-connections"
+          className={({ isActive }) =>
+            `sidebar-settings-link${isActive ? ' sidebar-settings-link-active' : ''}`
+          }
+        >
+          <span>MCP connections</span>
+          <span>Manage</span>
+        </NavLink>
         {usageSummary && <CreditUsageCard summary={usageSummary} />}
         <div className="sidebar-note">
           <strong>PostgreSQL storage</strong>

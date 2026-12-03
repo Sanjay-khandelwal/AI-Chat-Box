@@ -65,3 +65,32 @@ instructions for that user's chat requests.
 The PostgreSQL integration test runs when `TEST_DATABASE_URL` points to a
 disposable PostgreSQL database. It checks migration idempotency and persisted
 auth and conversation operations.
+
+### User PostgreSQL MCP connections
+
+Users can save their own PostgreSQL connection from account settings. The
+backend verifies the connection and stores the URL encrypted in the
+`postgres_mcp_connections` table. It never returns a saved URL. Each user gets
+a bearer token for MCP access; only its hash is stored, and the token is shown
+once when created or rotated.
+
+In `backend/.env`, set `POSTGRES_MCP_ENCRYPTION_KEY` to the output of
+`openssl rand -base64 32`, `POSTGRES_MCP_RESOLVER_KEY` to the output of
+`openssl rand -hex 32`, and `POSTGRES_MCP_SERVER_URL` to the public MCP URL
+shown to users, including its `/mcp` path. The endpoint must be reachable by
+both the backend and external MCP clients. The encryption key must remain
+stable; changing it requires re-encrypting all saved connection URLs.
+
+Configure the `postgres-mcp` service with `MCP_RESOLVER_URL` pointing to
+`https://<backend-host>/internal/postgres-mcp/resolve` and set
+`MCP_RESOLVER_KEY` to the exact same value as
+`POSTGRES_MCP_RESOLVER_KEY`. Gemini chat discovers the MCP tools for a
+connected account and calls them through the same Streamable HTTP service.
+The backend supplies the authenticated user ID over the private
+resolver-key-authenticated route; it does not store or reuse the user's
+one-time MCP bearer token. External MCP clients use that per-user bearer token.
+The HTTP service does not use a global user `DATABASE_URL`. Keep the resolver
+endpoint private to the MCP service, use HTTPS for service-to-service traffic
+outside loopback development, and restrict outbound connections to approved
+PostgreSQL destinations. Block cloud metadata and internal infrastructure
+endpoints because users choose their database hosts.

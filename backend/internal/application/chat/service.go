@@ -11,6 +11,7 @@ import (
 	conversationdomain "ai-chat-box/internal/domain/conversation"
 	"ai-chat-box/internal/domain/document"
 	"ai-chat-box/internal/domain/llm"
+	postgresmcpdomain "ai-chat-box/internal/domain/postgresmcp"
 	settingsdomain "ai-chat-box/internal/domain/settings"
 	usagedomain "ai-chat-box/internal/domain/usage"
 )
@@ -36,6 +37,10 @@ type conversationStore interface {
 	AddMessage(context.Context, string, string, conversationdomain.Message) error
 }
 
+type postgresMCPAccess interface {
+	Get(context.Context, string) (postgresmcpdomain.Configuration, error)
+}
+
 const (
 	maxHistoryMessages   = 20
 	maxHistoryCharacters = 64_000
@@ -49,6 +54,7 @@ type service struct {
 	conversations     conversationStore
 	usage             applicationusage.Service
 	tokenCounter      llm.TokenCounter
+	postgresMCP       postgresMCPAccess
 	model             string
 }
 
@@ -62,6 +68,7 @@ func NewService(
 	conversations conversationStore,
 	usageService applicationusage.Service,
 	model string,
+	postgresMCPAccess ...postgresMCPAccess,
 ) Service {
 	current := &service{
 		responder:         responder,
@@ -71,6 +78,9 @@ func NewService(
 		conversations:     conversations,
 		usage:             usageService,
 		model:             model,
+	}
+	if len(postgresMCPAccess) > 0 {
+		current.postgresMCP = postgresMCPAccess[0]
 	}
 	if counter, ok := responder.(llm.TokenCounter); ok {
 		current.tokenCounter = counter
@@ -121,6 +131,7 @@ func (service *service) StreamInConversation(
 	if err != nil {
 		return llm.Response{}, err
 	}
+	prompt = service.withUsageBudget(prompt, reservation, inputTokens)
 	if err := service.conversations.AddMessage(ctx, userID, conversationID, message); err != nil {
 		if releaseErr := service.releaseReservation(ctx, reservation); releaseErr != nil {
 			return llm.Response{}, errors.Join(fmt.Errorf("store user message: %w", err), releaseErr)
@@ -224,8 +235,15 @@ func (service *service) generate(
 	if err != nil {
 		return llm.Response{}, err
 	}
+	prompt = service.withUsageBudget(prompt, reservation, inputTokens)
 	response, err := service.responder.Respond(ctx, prompt)
 	if err != nil {
+		if response.Usage.InputTokens > 0 || response.Usage.OutputTokens > 0 {
+			if settleErr := service.settleGeneration(ctx, reservation, inputTokens, response.Usage); settleErr != nil {
+				return llm.Response{}, errors.Join(fmt.Errorf("generate chat reply: %w", err), settleErr)
+			}
+			return llm.Response{}, fmt.Errorf("generate chat reply: %w", err)
+		}
 		if releaseErr := service.releaseReservation(ctx, reservation); releaseErr != nil {
 			return llm.Response{}, errors.Join(fmt.Errorf("generate chat reply: %w", err), releaseErr)
 		}
@@ -249,6 +267,7 @@ func (service *service) stream(
 	if err != nil {
 		return llm.Response{}, err
 	}
+	prompt = service.withUsageBudget(prompt, reservation, inputTokens)
 	response, _, err := service.streamReserved(
 		ctx, reservation, inputTokens, prompt, sources, onChunk,
 	)
@@ -270,7 +289,11 @@ func (service *service) streamReserved(
 	})
 	if streamErr != nil {
 		if partial.Len() == 0 {
-			if releaseErr := service.releaseReservation(ctx, reservation); releaseErr != nil {
+			if response.Usage.InputTokens > 0 || response.Usage.OutputTokens > 0 {
+				if settleErr := service.settleGeneration(ctx, reservation, inputTokens, response.Usage); settleErr != nil {
+					streamErr = errors.Join(streamErr, settleErr)
+				}
+			} else if releaseErr := service.releaseReservation(ctx, reservation); releaseErr != nil {
 				streamErr = errors.Join(streamErr, releaseErr)
 			}
 		} else if settleErr := service.settleGeneration(
@@ -367,6 +390,18 @@ func (service *service) preparePrompt(
 		return llm.Prompt{}, nil, ErrEmptyMessage
 	}
 	prompt.SystemInstruction = service.systemPrompt
+	prompt.PostgresMCPUserID = ""
+	prompt.EnsureUsageBudget = nil
+	if userID != "" && service.postgresMCP != nil {
+		configuration, err := service.postgresMCP.Get(ctx, userID)
+		if err != nil {
+			return llm.Prompt{}, nil, fmt.Errorf("load PostgreSQL MCP settings: %w", err)
+		}
+		if configuration.Connected {
+			prompt.PostgresMCPUserID = userID
+			prompt.SystemInstruction += "\n\nUse the PostgreSQL MCP tools only when the user's database is relevant. They are read-only; do not imply that you changed database data."
+		}
+	}
 	if userID != "" && service.systemPromptStore != nil {
 		configuration, err := service.systemPromptStore.Get(ctx, userID)
 		if err != nil {
@@ -428,6 +463,38 @@ func (service *service) preparePrompt(
 		}
 	}
 	return prompt, sources, nil
+}
+
+func (service *service) withUsageBudget(
+	prompt llm.Prompt,
+	reservation usagedomain.Reservation,
+	inputTokens int64,
+) llm.Prompt {
+	if reservation.ID == "" || service.usage == nil {
+		return prompt
+	}
+	reservedInput := inputTokens
+	reservedOutput := int64(usagedomain.MaxOutputTokens)
+	prompt.EnsureUsageBudget = func(ctx context.Context, requiredInput, requiredOutput int64) error {
+		additionalInput := requiredInput - reservedInput
+		if additionalInput < 0 {
+			additionalInput = 0
+		}
+		additionalOutput := requiredOutput - reservedOutput
+		if additionalOutput < 0 {
+			additionalOutput = 0
+		}
+		if additionalInput == 0 && additionalOutput == 0 {
+			return nil
+		}
+		if err := service.usage.Extend(ctx, reservation, additionalInput, additionalOutput); err != nil {
+			return fmt.Errorf("extend chat token reservation: %w", err)
+		}
+		reservedInput += additionalInput
+		reservedOutput += additionalOutput
+		return nil
+	}
+	return prompt
 }
 
 func ragDebugEnabled() bool {

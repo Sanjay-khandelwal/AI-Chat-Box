@@ -1,0 +1,237 @@
+package gemini
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"ai-chat-box/internal/domain/llm"
+)
+
+type fakeToolProvider struct {
+	calledName string
+	calledArgs json.RawMessage
+	callCount  int
+}
+
+func (provider *fakeToolProvider) ListTools(context.Context, string) ([]llm.Tool, error) {
+	return []llm.Tool{{
+		Name:        "list_tables",
+		Description: "List tables in a PostgreSQL schema.",
+		InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"schema":{"type":"string"},"filter":{"type":"object","additionalProperties":false,"properties":{"name":{"type":"string"}}}}}`),
+	}}, nil
+}
+
+func (provider *fakeToolProvider) CallTool(
+	_ context.Context,
+	_ string,
+	name string,
+	arguments json.RawMessage,
+) (llm.ToolResult, error) {
+	provider.calledName = name
+	provider.calledArgs = append(json.RawMessage(nil), arguments...)
+	provider.callCount++
+	return llm.ToolResult{
+		Response: json.RawMessage(`{"tables":["customers"]}`),
+	}, nil
+}
+
+func TestRespondInvokesPostgresMCPFunctionAndContinuesGeneration(t *testing.T) {
+	var requestCount int
+	var continuation map[string]any
+	var budgetInput, budgetOutput int64
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var payload map[string]any
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Errorf("decode Gemini request: %v", err)
+		}
+		assertNoAdditionalProperties(t, payload)
+
+		if strings.HasSuffix(request.URL.Path, ":countTokens") {
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = writer.Write([]byte(`{"totalTokens":50}`))
+			return
+		}
+		requestCount++
+		writer.Header().Set("Content-Type", "application/json")
+		if requestCount == 1 {
+			_, _ = writer.Write([]byte(`{
+				"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"list_tables","args":{"schema":"public"}},"thoughtSignature":"test-thought-signature"}]}}],
+				"usageMetadata":{"promptTokenCount":20,"candidatesTokenCount":5}
+			}`))
+			return
+		}
+		continuation = payload
+		_, _ = writer.Write([]byte(`{
+			"candidates":[{"content":{"role":"model","parts":[{"text":"The database contains a customers table."}]}}],
+			"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":10}
+		}`))
+	}))
+	defer server.Close()
+
+	provider := &fakeToolProvider{}
+	client := NewGeminiClientWithToolProvider("test-key", "test-model", time.Second, "", provider)
+	client.endpoint = server.URL + "/models/test-model:generateContent"
+	client.httpClient = server.Client()
+
+	response, err := client.Respond(context.Background(), llm.Prompt{
+		Text:              "What tables are available?",
+		PostgresMCPUserID: "user-123",
+		EnsureUsageBudget: func(_ context.Context, inputTokens, outputTokens int64) error {
+			budgetInput = inputTokens
+			budgetOutput = outputTokens
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("Respond() error = %v", err)
+	}
+	if response.Text != "The database contains a customers table." {
+		t.Fatalf("response text = %q", response.Text)
+	}
+	if response.Usage.InputTokens != 50 || response.Usage.OutputTokens != 15 {
+		t.Fatalf("usage = %+v, want summed tool-round usage", response.Usage)
+	}
+	if requestCount != 2 {
+		t.Fatalf("Gemini request count = %d, want 2", requestCount)
+	}
+	if budgetInput != 70 || budgetOutput != 8197 {
+		t.Fatalf("extended budget = input %d, output %d; want 70 and 8197", budgetInput, budgetOutput)
+	}
+	if provider.calledName != "list_tables" || string(provider.calledArgs) != `{"schema":"public"}` {
+		t.Fatalf("tool call = %q %s", provider.calledName, provider.calledArgs)
+	}
+
+	tools, ok := continuation["tools"].([]any)
+	if !ok || len(tools) != 1 {
+		t.Fatal("Gemini request did not include the MCP function declarations")
+	}
+	contents, ok := continuation["contents"].([]any)
+	if !ok || len(contents) != 3 {
+		t.Fatalf("Gemini continuation contents = %#v, want user, function call, and function response", continuation["contents"])
+	}
+	modelContent, ok := contents[1].(map[string]any)
+	if !ok {
+		t.Fatalf("model tool-call content = %#v", contents[1])
+	}
+	modelParts, ok := modelContent["parts"].([]any)
+	if !ok || len(modelParts) != 1 {
+		t.Fatalf("model tool-call parts = %#v", modelContent["parts"])
+	}
+	modelPart, ok := modelParts[0].(map[string]any)
+	if !ok || modelPart["thoughtSignature"] != "test-thought-signature" {
+		t.Fatalf("continuation did not preserve thoughtSignature: %#v", modelParts[0])
+	}
+	lastContent, ok := contents[2].(map[string]any)
+	if !ok || lastContent["role"] != "user" {
+		t.Fatalf("tool response content = %#v, want user role", contents[2])
+	}
+	parts, ok := lastContent["parts"].([]any)
+	if !ok || len(parts) != 1 {
+		t.Fatalf("tool response parts = %#v", lastContent["parts"])
+	}
+	part, ok := parts[0].(map[string]any)
+	if !ok || part["functionResponse"] == nil {
+		t.Fatalf("tool response part = %#v", parts[0])
+	}
+}
+
+func TestCountPromptTokensRemovesUnsupportedMCPToolSchemaFields(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var payload map[string]any
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Errorf("decode Gemini token count request: %v", err)
+		}
+		assertNoAdditionalProperties(t, payload)
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"totalTokens":10}`))
+	}))
+	defer server.Close()
+
+	client := NewGeminiClientWithToolProvider(
+		"test-key",
+		"test-model",
+		time.Second,
+		"",
+		&fakeToolProvider{},
+	)
+	client.endpoint = server.URL + "/models/test-model:generateContent"
+	client.httpClient = server.Client()
+
+	count, err := client.CountPromptTokens(context.Background(), llm.Prompt{
+		Text:              "List the tables",
+		PostgresMCPUserID: "user-123",
+	})
+	if err != nil {
+		t.Fatalf("CountPromptTokens() error = %v", err)
+	}
+	if count != 10 {
+		t.Fatalf("token count = %d, want 10", count)
+	}
+}
+
+func TestRespondAllowsMoreThanPreviousPostgresMCPToolLimits(t *testing.T) {
+	const callsPerRound = 4
+	const toolRounds = 5
+
+	var generationRequests int
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		generationRequests++
+		writer.Header().Set("Content-Type", "application/json")
+		if generationRequests <= toolRounds {
+			parts := make([]string, callsPerRound)
+			for index := range parts {
+				parts[index] = `{"functionCall":{"name":"list_tables","args":{"schema":"public"}},"thoughtSignature":"test-signature"}`
+			}
+			_, _ = writer.Write([]byte(`{"candidates":[{"content":{"role":"model","parts":[` +
+				strings.Join(parts, ",") +
+				`]}}]}`))
+			return
+		}
+		_, _ = writer.Write([]byte(`{"candidates":[{"content":{"role":"model","parts":[{"text":"Done"}]}}]}`))
+	}))
+	defer server.Close()
+
+	provider := &fakeToolProvider{}
+	client := NewGeminiClientWithToolProvider("test-key", "test-model", time.Second, "", provider)
+	client.endpoint = server.URL + "/models/test-model:generateContent"
+	client.httpClient = server.Client()
+
+	response, err := client.Respond(context.Background(), llm.Prompt{
+		Text:              "Inspect the database",
+		PostgresMCPUserID: "user-123",
+	})
+	if err != nil {
+		t.Fatalf("Respond() error = %v", err)
+	}
+	if response.Text != "Done" {
+		t.Fatalf("response text = %q, want Done", response.Text)
+	}
+	if provider.callCount != callsPerRound*toolRounds {
+		t.Fatalf("MCP calls = %d, want %d", provider.callCount, callsPerRound*toolRounds)
+	}
+	if generationRequests != toolRounds+1 {
+		t.Fatalf("Gemini generation requests = %d, want %d", generationRequests, toolRounds+1)
+	}
+}
+
+func assertNoAdditionalProperties(t *testing.T, value any) {
+	t.Helper()
+	switch value := value.(type) {
+	case map[string]any:
+		if _, exists := value["additionalProperties"]; exists {
+			t.Error("Gemini request schema contains unsupported additionalProperties")
+		}
+		for _, child := range value {
+			assertNoAdditionalProperties(t, child)
+		}
+	case []any:
+		for _, child := range value {
+			assertNoAdditionalProperties(t, child)
+		}
+	}
+}

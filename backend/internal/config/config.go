@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"fmt"
 	"os"
 	"strconv"
@@ -9,11 +10,14 @@ import (
 )
 
 type Config struct {
-	LLMConfig          LLMConfig
-	ServerPort         int
-	CORSAllowedOrigins []string
-	AuthCookieSecure   bool
-	DatabaseURL        string
+	LLMConfig                LLMConfig
+	ServerPort               int
+	CORSAllowedOrigins       []string
+	AuthCookieSecure         bool
+	DatabaseURL              string
+	PostgresMCPEncryptionKey []byte
+	PostgresMCPResolverKey   string
+	PostgresMCPServerURL     string
 }
 
 var (
@@ -50,6 +54,21 @@ func load() (Config, error) {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
 	}
 
+	encryptionKey, err := loadPostgresMCPEncryptionKey()
+	if err != nil {
+		return Config{}, err
+	}
+	resolverKey := strings.TrimSpace(os.Getenv("POSTGRES_MCP_RESOLVER_KEY"))
+	if resolverKey != "" && len(resolverKey) < 32 {
+		return Config{}, fmt.Errorf("POSTGRES_MCP_RESOLVER_KEY must contain at least 32 characters")
+	}
+	mcpServerURL := strings.TrimSpace(os.Getenv("POSTGRES_MCP_SERVER_URL"))
+	if len(encryptionKey) > 0 || resolverKey != "" || mcpServerURL != "" {
+		if len(encryptionKey) != 32 || resolverKey == "" || mcpServerURL == "" {
+			return Config{}, fmt.Errorf("configure POSTGRES_MCP_ENCRYPTION_KEY, POSTGRES_MCP_RESOLVER_KEY, and POSTGRES_MCP_SERVER_URL together")
+		}
+	}
+
 	port := 8080
 	if value := os.Getenv("SERVER_PORT"); value != "" {
 		parsedPort, err := strconv.Atoi(value)
@@ -69,10 +88,25 @@ func load() (Config, error) {
 	}
 
 	return Config{
-		LLMConfig:          llmConfig,
-		ServerPort:         port,
-		CORSAllowedOrigins: corsAllowedOrigins,
-		AuthCookieSecure:   authCookieSecure,
-		DatabaseURL:        databaseURL,
+		LLMConfig:                llmConfig,
+		ServerPort:               port,
+		CORSAllowedOrigins:       corsAllowedOrigins,
+		AuthCookieSecure:         authCookieSecure,
+		DatabaseURL:              databaseURL,
+		PostgresMCPEncryptionKey: encryptionKey,
+		PostgresMCPResolverKey:   resolverKey,
+		PostgresMCPServerURL:     mcpServerURL,
 	}, nil
+}
+
+func loadPostgresMCPEncryptionKey() ([]byte, error) {
+	value := strings.TrimSpace(os.Getenv("POSTGRES_MCP_ENCRYPTION_KEY"))
+	if value == "" {
+		return nil, nil
+	}
+	key, err := base64.StdEncoding.DecodeString(value)
+	if err != nil || len(key) != 32 {
+		return nil, fmt.Errorf("POSTGRES_MCP_ENCRYPTION_KEY must be a base64-encoded 32-byte key")
+	}
+	return key, nil
 }

@@ -16,6 +16,8 @@ func NewRouter(
 	conversationHandler *ConversationHandler,
 	usageHandler *UsageHandler,
 	settingsHandler *SettingsHandler,
+	postgresMCPSettingsHandler *PostgresMCPSettingsHandler,
+	postgresMCPResolverHandler *PostgresMCPResolverHandler,
 	allowedOrigins []string,
 	logger *slog.Logger,
 ) *gin.Engine {
@@ -28,6 +30,7 @@ func NewRouter(
 	router.POST("/auth/login", authHandler.Login)
 	router.POST("/auth/logout", authHandler.Logout)
 	router.GET("/auth/me", authHandler.CurrentUser)
+	router.POST("/internal/postgres-mcp/resolve", postgresMCPResolverHandler.Resolve)
 
 	authenticated := router.Group("")
 	authenticated.Use(middleware.RequireAuthentication(authenticator, logger))
@@ -41,5 +44,9 @@ func NewRouter(
 	authenticated.GET("/usage", usageHandler.Summary)
 	authenticated.GET("/settings/system-prompt", settingsHandler.GetSystemPrompt)
 	authenticated.PUT("/settings/system-prompt", settingsHandler.UpdateSystemPrompt)
+	authenticated.GET("/settings/postgres-connection", postgresMCPSettingsHandler.Get)
+	authenticated.PUT("/settings/postgres-connection", postgresMCPSettingsHandler.Save)
+	authenticated.POST("/settings/postgres-connection/token", postgresMCPSettingsHandler.RotateToken)
+	authenticated.DELETE("/settings/postgres-connection", postgresMCPSettingsHandler.Delete)
 	return router
 }

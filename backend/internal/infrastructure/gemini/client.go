@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"ai-chat-box/internal/domain/llm"
 )
 
 type GeminiClient struct {
@@ -15,6 +17,7 @@ type GeminiClient struct {
 	streamURL         string
 	embeddingEndpoint string
 	embeddingModel    string
+	toolProvider      llm.ToolProvider
 }
 
 func NewGeminiClient(apiKey, model string, timeout time.Duration, embeddingModels ...string) *GeminiClient {
@@ -38,4 +41,16 @@ func NewGeminiClient(apiKey, model string, timeout time.Duration, embeddingModel
 		embeddingEndpoint: embeddingEndpoint,
 		embeddingModel:    "models/" + embeddingModel,
 	}
+}
+
+func NewGeminiClientWithToolProvider(
+	apiKey string,
+	model string,
+	timeout time.Duration,
+	embeddingModel string,
+	toolProvider llm.ToolProvider,
+) *GeminiClient {
+	client := NewGeminiClient(apiKey, model, timeout, embeddingModel)
+	client.toolProvider = toolProvider
+	return client
 }

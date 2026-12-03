@@ -484,6 +484,240 @@ a {
   text-transform: uppercase;
 }
 
+.sidebar-settings-link {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  color: #536157;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.sidebar-settings-link span:last-child {
+  color: var(--brand);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.sidebar-settings-link:hover,
+.sidebar-settings-link-active {
+  border-color: #c8ddd0;
+  background: #f0f7f2;
+  color: var(--brand-dark);
+}
+
+.postgres-mcp-page {
+  min-height: 100vh;
+  padding: 24px;
+  background: #f2f4f2;
+}
+
+.postgres-mcp-page-header {
+  display: flex;
+  max-width: 1040px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 auto 34px;
+}
+
+.postgres-mcp-page-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.postgres-mcp-page-brand svg {
+  width: 34px;
+  height: 34px;
+}
+
+.postgres-mcp-back-link {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--brand-dark);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.postgres-mcp-page-content {
+  width: min(920px, 100%);
+  margin: 0 auto;
+  padding-bottom: 36px;
+}
+
+.postgres-mcp-page-intro {
+  margin-bottom: 20px;
+}
+
+.postgres-mcp-page-intro > span {
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.postgres-mcp-page-intro h1 {
+  margin: 7px 0;
+  color: var(--ink);
+  font-size: clamp(24px, 4vw, 32px);
+}
+
+.postgres-mcp-page-intro p {
+  max-width: 620px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.mcp-connection-list {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.mcp-connection-list-heading {
+  margin-bottom: 14px;
+}
+
+.mcp-connection-list-heading h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.mcp-connection-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.mcp-connection-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 12px;
+  background: #e8f4eb;
+  color: var(--brand-dark);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.mcp-connection-description {
+  min-width: 0;
+}
+
+.mcp-connection-description h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.mcp-connection-description p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.mcp-connection-status {
+  padding: 6px 9px;
+  border-radius: 999px;
+  background: #f1f3f1;
+  color: #68756c;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.mcp-connection-status.is-connected {
+  background: #e8f4eb;
+  color: var(--brand-dark);
+}
+
+.mcp-connection-action {
+  padding: 9px 13px;
+  border: 1px solid var(--brand);
+  border-radius: 9px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.mcp-connection-action:disabled {
+  opacity: 0.6;
+}
+
+.system-prompt-panel.postgres-mcp-settings-dialog {
+  width: min(720px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+
+.postgres-mcp-dialog-heading {
+  margin-bottom: 18px;
+}
+
+.postgres-mcp-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.postgres-mcp-card-eyebrow {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.postgres-mcp-card-heading h2 {
+  margin: 4px 0 0;
+  font-size: 18px;
+}
+
+.postgres-mcp-status {
+  padding: 6px 9px;
+  border-radius: 999px;
+  background: #f1f3f1;
+  color: #68756c;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.postgres-mcp-status.is-connected {
+  background: #e8f4eb;
+  color: var(--brand-dark);
+}
+
 .system-prompt-overlay {
   position: fixed;
   z-index: 40;
@@ -551,6 +785,23 @@ a {
   outline: none;
 }
 
+.system-prompt-panel input,
+.system-prompt-panel select {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-muted);
+  color: var(--ink);
+  outline: none;
+}
+
+.system-prompt-panel input:focus,
+.system-prompt-panel select:focus {
+  border-color: #91bda6;
+  box-shadow: 0 0 0 3px rgb(23 107 80 / 8%);
+}
+
 .system-prompt-panel textarea:focus {
   border-color: #91bda6;
   box-shadow: 0 0 0 3px rgb(23 107 80 / 8%);
@@ -574,6 +825,95 @@ a {
 
 .system-prompt-error {
   color: var(--danger) !important;
+}
+
+.postgres-mcp-service-status,
+.postgres-mcp-token {
+  display: grid;
+  gap: 7px;
+  margin: 14px 0;
+  color: #536157;
+  font-size: 12px;
+}
+
+.postgres-mcp-url-label,
+.postgres-mcp-token label {
+  display: block;
+  margin: 14px 0 6px;
+  color: #39483f;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.postgres-mcp-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.postgres-mcp-fields > label {
+  display: grid;
+  gap: 6px;
+  color: #39483f;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.postgres-mcp-form-intro,
+.postgres-mcp-form-help {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.postgres-mcp-advanced {
+  margin: 14px 0;
+  color: #536157;
+  font-size: 12px;
+}
+
+.postgres-mcp-advanced summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.postgres-mcp-connected,
+.postgres-mcp-notice {
+  color: var(--brand-dark) !important;
+}
+
+.postgres-mcp-token textarea {
+  width: 100%;
+  min-height: 74px;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+}
+
+.postgres-mcp-token button,
+.postgres-mcp-confirm button {
+  justify-self: end;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  color: #536157;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.postgres-mcp-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+  color: var(--danger);
+  font-size: 12px;
 }
 
 .system-prompt-actions {
@@ -1396,6 +1736,37 @@ a {
 }
 
 @media (max-width: 760px) {
+  .postgres-mcp-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mcp-connection-list {
+    padding: 16px;
+  }
+
+  .mcp-connection-card {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .mcp-connection-status,
+  .mcp-connection-action {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .postgres-mcp-page {
+    padding: 16px;
+  }
+
+  .postgres-mcp-page-header {
+    margin-bottom: 24px;
+  }
+
+  .system-prompt-panel.postgres-mcp-settings-dialog {
+    max-height: calc(100dvh - 20px);
+    padding: 18px;
+  }
+
   .app-shell {
     height: auto;
     grid-template-columns: minmax(0, 1fr);

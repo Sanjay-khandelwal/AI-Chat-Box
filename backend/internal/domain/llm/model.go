@@ -1,10 +1,17 @@
 package llm
 
+import (
+	"context"
+	"encoding/json"
+)
+
 type Prompt struct {
 	SystemInstruction string
 	Text              string
 	Sources           []Source
 	History           []Message
+	PostgresMCPUserID string
+	EnsureUsageBudget func(context.Context, int64, int64) error
 }
 
 type Response struct {
@@ -41,4 +48,20 @@ const (
 type Message struct {
 	Role    Role
 	Content string
+}
+
+type Tool struct {
+	Name        string
+	Description string
+	InputSchema json.RawMessage
+}
+
+type ToolResult struct {
+	Response json.RawMessage
+	IsError  bool
+}
+
+type ToolProvider interface {
+	ListTools(context.Context, string) ([]Tool, error)
+	CallTool(context.Context, string, string, json.RawMessage) (ToolResult, error)
 }

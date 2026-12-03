@@ -12,13 +12,16 @@ import (
 	applicationauth "ai-chat-box/internal/application/auth"
 	"ai-chat-box/internal/application/chat"
 	applicationconversation "ai-chat-box/internal/application/conversation"
+	applicationpostgresmcp "ai-chat-box/internal/application/postgresmcp"
 	applicationrag "ai-chat-box/internal/application/rag"
 	applicationsettings "ai-chat-box/internal/application/settings"
 	applicationusage "ai-chat-box/internal/application/usage"
 	"ai-chat-box/internal/config"
+	"ai-chat-box/internal/domain/llm"
 	infrastructuredocument "ai-chat-box/internal/infrastructure/document"
 	"ai-chat-box/internal/infrastructure/gemini"
 	"ai-chat-box/internal/infrastructure/postgres"
+	infrastructurepostgresmcp "ai-chat-box/internal/infrastructure/postgresmcp"
 	"ai-chat-box/internal/transport/httpapi"
 )
 
@@ -49,12 +52,42 @@ func run() error {
 	}
 	cancelStartup()
 
-	generator := gemini.NewGeminiClient(
-		cfg.LLMConfig.GeminiAPIKey,
-		cfg.LLMConfig.GeminiModel,
-		cfg.LLMConfig.Timeout,
-		cfg.LLMConfig.GeminiEmbeddingModel,
+	postgresMCPService := applicationpostgresmcp.NewService(
+		postgres.NewPostgresMCPRepository(database),
+		postgres.NewPostgresMCPConnectionValidator(),
+		cfg.PostgresMCPEncryptionKey,
 	)
+	var postgresMCPAccess applicationpostgresmcp.Service
+	var toolProvider llm.ToolProvider
+	if cfg.PostgresMCPServerURL != "" {
+		postgresMCPAccess = postgresMCPService
+		provider, err := infrastructurepostgresmcp.NewHTTPToolProvider(
+			cfg.PostgresMCPServerURL,
+			cfg.PostgresMCPResolverKey,
+			cfg.LLMConfig.Timeout,
+		)
+		if err != nil {
+			return fmt.Errorf("configure PostgreSQL MCP client: %w", err)
+		}
+		toolProvider = provider
+	}
+	var generator *gemini.GeminiClient
+	if toolProvider != nil {
+		generator = gemini.NewGeminiClientWithToolProvider(
+			cfg.LLMConfig.GeminiAPIKey,
+			cfg.LLMConfig.GeminiModel,
+			cfg.LLMConfig.Timeout,
+			cfg.LLMConfig.GeminiEmbeddingModel,
+			toolProvider,
+		)
+	} else {
+		generator = gemini.NewGeminiClient(
+			cfg.LLMConfig.GeminiAPIKey,
+			cfg.LLMConfig.GeminiModel,
+			cfg.LLMConfig.Timeout,
+			cfg.LLMConfig.GeminiEmbeddingModel,
+		)
+	}
 	usageService := applicationusage.NewService(postgres.NewUsageRepository(database))
 	settingsRepository := postgres.NewSettingsRepository(database)
 	settingsService := applicationsettings.NewService(settingsRepository)
@@ -74,12 +107,23 @@ func run() error {
 		conversationService,
 		usageService,
 		cfg.LLMConfig.GeminiModel,
+		postgresMCPAccess,
 	)
 	authHandler := httpapi.NewAuthHandler(authService, logger, cfg.AuthCookieSecure)
 	chatHandler := httpapi.NewChatHandler(chatService, logger)
 	conversationHandler := httpapi.NewConversationHandler(conversationService, chatService, logger)
 	usageHandler := httpapi.NewUsageHandler(usageService, logger)
 	settingsHandler := httpapi.NewSettingsHandler(settingsService, logger)
+	postgresMCPSettingsHandler := httpapi.NewPostgresMCPSettingsHandler(
+		postgresMCPService,
+		cfg.PostgresMCPServerURL,
+		logger,
+	)
+	postgresMCPResolverHandler := httpapi.NewPostgresMCPResolverHandler(
+		postgresMCPService,
+		cfg.PostgresMCPResolverKey,
+		logger,
+	)
 	handler := httpapi.NewRouter(
 		authHandler,
 		authService,
@@ -87,6 +131,8 @@ func run() error {
 		conversationHandler,
 		usageHandler,
 		settingsHandler,
+		postgresMCPSettingsHandler,
+		postgresMCPResolverHandler,
 		cfg.CORSAllowedOrigins,
 		logger,
 	)

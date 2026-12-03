@@ -151,6 +151,73 @@ func (repository *UsageRepository) Reserve(
 	return domain.Reservation{ID: reservationID}, nil
 }
 
+func (repository *UsageRepository) Extend(
+	ctx context.Context,
+	reservation domain.Reservation,
+	additionalInput int64,
+	additionalOutput int64,
+) error {
+	if additionalInput < 0 || additionalOutput < 0 ||
+		additionalInput > int64(^uint64(0)>>1)-additionalOutput ||
+		additionalInput+additionalOutput == 0 {
+		return errors.New("usage reservation extension is invalid")
+	}
+	return util.Transaction(ctx, repository.database, func(tx *sql.Tx) error {
+		var userID string
+		var periodStart time.Time
+		var reservedInput, reservedOutput int64
+		var state string
+		if err := tx.QueryRowContext(ctx, `
+			SELECT user_id, period_start, input_tokens, output_tokens, state
+			FROM credit_reservations
+			WHERE id = $1
+			FOR UPDATE`,
+			reservation.ID,
+		).Scan(&userID, &periodStart, &reservedInput, &reservedOutput, &state); err != nil {
+			return fmt.Errorf("load credit reservation: %w", err)
+		}
+		if state != "pending" {
+			return fmt.Errorf("credit reservation is %s, not pending", state)
+		}
+		if reservedInput > int64(^uint64(0)>>1)-additionalInput ||
+			reservedOutput > int64(^uint64(0)>>1)-additionalOutput {
+			return errors.New("usage reservation extension overflow")
+		}
+		additionalUnits := additionalInput + additionalOutput
+		var allowance, used, reserved int64
+		if err := tx.QueryRowContext(ctx, `
+			SELECT allowance_units, used_units, reserved_units
+			FROM credit_periods
+			WHERE user_id = $1 AND period_start = $2
+			FOR UPDATE`,
+			userID, periodStart,
+		).Scan(&allowance, &used, &reserved); err != nil {
+			return fmt.Errorf("lock credit period: %w", err)
+		}
+		if additionalUnits > allowance-used-reserved {
+			return domain.ErrInsufficientCredits
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE credit_periods
+			SET reserved_units = reserved_units + $1
+			WHERE user_id = $2 AND period_start = $3`,
+			additionalUnits, userID, periodStart,
+		); err != nil {
+			return fmt.Errorf("extend reserved credit units: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE credit_reservations
+			SET input_tokens = input_tokens + $1,
+			    output_tokens = output_tokens + $2
+			WHERE id = $3`,
+			additionalInput, additionalOutput, reservation.ID,
+		); err != nil {
+			return fmt.Errorf("extend credit reservation: %w", err)
+		}
+		return nil
+	})
+}
+
 func (repository *UsageRepository) Settle(
 	ctx context.Context,
 	reservation domain.Reservation,

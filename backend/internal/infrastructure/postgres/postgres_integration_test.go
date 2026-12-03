@@ -14,6 +14,7 @@ import (
 	authdomain "ai-chat-box/internal/domain/auth"
 	conversationdomain "ai-chat-box/internal/domain/conversation"
 	"ai-chat-box/internal/domain/llm"
+	postgresmcpdomain "ai-chat-box/internal/domain/postgresmcp"
 	usagedomain "ai-chat-box/internal/domain/usage"
 )
 
@@ -41,7 +42,7 @@ func TestMigratePostgres(t *testing.T) {
 
 	for _, table := range []string{
 		"users", "sessions", "conversations", "messages",
-		"credit_periods", "credit_reservations", "credit_usage",
+		"credit_periods", "credit_reservations", "credit_usage", "postgres_mcp_connections",
 	} {
 		var exists bool
 		err := database.QueryRowContext(ctx, `
@@ -97,6 +98,33 @@ func TestMigratePostgres(t *testing.T) {
 	sessionUser, err := authRepository.FindUserBySession(ctx, session.TokenHash, now)
 	if err != nil || sessionUser.ID != user.ID {
 		t.Fatalf("find user by session: user=%+v err=%v", sessionUser, err)
+	}
+	postgresMCPRepository := NewPostgresMCPRepository(database)
+	connectionCiphertext := []byte("encrypted-user-connection")
+	firstMCPTokenHash := testTokenHash(t)
+	tokenCreated, err := postgresMCPRepository.SetConnection(
+		ctx, user.ID, connectionCiphertext, firstMCPTokenHash,
+	)
+	if err != nil || !tokenCreated {
+		t.Fatalf("save first PostgreSQL MCP connection: tokenCreated=%t err=%v", tokenCreated, err)
+	}
+	connectionSettings, err := postgresMCPRepository.Get(ctx, user.ID)
+	if err != nil || !connectionSettings.Connected || !connectionSettings.TokenConfigured {
+		t.Fatalf("load PostgreSQL MCP settings: settings=%+v err=%v", connectionSettings, err)
+	}
+	resolvedCiphertext, err := postgresMCPRepository.ResolveConnection(ctx, firstMCPTokenHash)
+	if err != nil || string(resolvedCiphertext) != string(connectionCiphertext) {
+		t.Fatalf("resolve PostgreSQL MCP connection: ciphertext=%q err=%v", resolvedCiphertext, err)
+	}
+	secondMCPTokenHash := testTokenHash(t)
+	if err := postgresMCPRepository.RotateToken(ctx, user.ID, secondMCPTokenHash); err != nil {
+		t.Fatalf("rotate PostgreSQL MCP token: %v", err)
+	}
+	if _, err := postgresMCPRepository.ResolveConnection(ctx, firstMCPTokenHash); !errors.Is(err, postgresmcpdomain.ErrInvalidToken) {
+		t.Fatalf("old PostgreSQL MCP token error = %v, want invalid token", err)
+	}
+	if err := postgresMCPRepository.Delete(ctx, user.ID); err != nil {
+		t.Fatalf("delete PostgreSQL MCP connection: %v", err)
 	}
 
 	duplicateUser := authdomain.User{
@@ -234,15 +262,18 @@ func TestMigratePostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reserve credits: %v", err)
 	}
-	if err := usageRepository.Settle(ctx, reservation, 900, 100, "test-model"); err != nil {
+	if err := usageRepository.Extend(ctx, reservation, 50, 25); err != nil {
+		t.Fatalf("extend credits: %v", err)
+	}
+	if err := usageRepository.Settle(ctx, reservation, 950, 125, "test-model"); err != nil {
 		t.Fatalf("settle credits: %v", err)
 	}
 	usageSummary, err = usageRepository.Summary(ctx, user.ID, now)
 	if err != nil {
 		t.Fatalf("load charged usage summary: %v", err)
 	}
-	if usageSummary.Used != 0.1 || usageSummary.Remaining != 49.9 ||
-		usageSummary.InputTokens != 900 || usageSummary.OutputTokens != 100 ||
+	if usageSummary.Used != 0.1075 || usageSummary.Remaining != 49.8925 ||
+		usageSummary.InputTokens != 950 || usageSummary.OutputTokens != 125 ||
 		len(usageSummary.Entries) != 1 {
 		t.Fatalf("unexpected charged usage summary: %+v", usageSummary)
 	}

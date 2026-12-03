@@ -65,17 +65,17 @@ func NewPostgresTools(database *sql.DB) *PostgresTools {
 
 func (tools *PostgresTools) Register(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "postgres_list_tables",
+		Name:        "list_tables",
 		Description: "List base tables in a PostgreSQL schema. Defaults to public.",
 		Annotations: readOnlyAnnotations(),
 	}, tools.listTables)
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "postgres_describe_table",
+		Name:        "describe_table",
 		Description: "List columns, data types, nullability, and defaults for a table.",
 		Annotations: readOnlyAnnotations(),
 	}, tools.describeTable)
 	mcp.AddTool(server, &mcp.Tool{
-		Name:        "postgres_query",
+		Name:        "query",
 		Description: "Run one read-only SELECT query. Returns at most 100 rows; writes and multiple statements are rejected.",
 		Annotations: readOnlyAnnotations(),
 	}, tools.query)

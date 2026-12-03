@@ -12,6 +12,7 @@ import (
 type Service interface {
 	Summary(context.Context, string) (domain.Summary, error)
 	Reserve(context.Context, string, int64, int64) (domain.Reservation, error)
+	Extend(context.Context, domain.Reservation, int64, int64) error
 	Settle(context.Context, domain.Reservation, int64, int64, string) error
 	Release(context.Context, domain.Reservation) error
 }
@@ -69,6 +70,22 @@ func (service *service) Settle(
 	}
 	if err := service.repository.Settle(ctx, reservation, inputTokens, outputTokens, model); err != nil {
 		return fmt.Errorf("settle usage credits: %w", err)
+	}
+	return nil
+}
+
+func (service *service) Extend(
+	ctx context.Context,
+	reservation domain.Reservation,
+	inputTokens int64,
+	outputTokens int64,
+) error {
+	if reservation.ID == "" || inputTokens < 0 || outputTokens < 0 ||
+		inputTokens > int64(^uint64(0)>>1)-outputTokens || inputTokens+outputTokens == 0 {
+		return errors.New("usage reservation extension is invalid")
+	}
+	if err := service.repository.Extend(ctx, reservation, inputTokens, outputTokens); err != nil {
+		return fmt.Errorf("extend usage reservation: %w", err)
 	}
 	return nil
 }

@@ -18,51 +18,104 @@ import (
 
 const maxGeminiResponseBytes = 1 << 20
 const maxGeminiErrorBytes = 4 << 10
+const maxGeminiToolRounds = 8
+const maxGeminiToolCalls = 32
 
 var _ llm.Responder = (*GeminiClient)(nil)
 var _ llm.Streamer = (*GeminiClient)(nil)
 
 func (client *GeminiClient) Respond(ctx context.Context, prompt llm.Prompt) (llm.Response, error) {
-	request, err := client.newRequest(ctx, client.endpoint, prompt)
+	tools, err := client.toolsForPrompt(ctx, prompt)
 	if err != nil {
 		return llm.Response{}, err
 	}
 
-	response, err := client.httpClient.Do(request)
-	if err != nil {
-		return llm.Response{}, fmt.Errorf("send Gemini request: %w", err)
+	contents := promptContents(prompt)
+	allowedTools := make(map[string]struct{}, len(tools))
+	for _, tool := range tools {
+		allowedTools[tool.Name] = struct{}{}
 	}
-	defer response.Body.Close()
+	var inputTokens, outputTokens int64
+	totalToolCalls := 0
 
-	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return llm.Response{}, readGeminiHTTPError(response)
-	}
+	for round := 0; ; round++ {
+		result, err := client.generateContent(ctx, prompt, contents, tools)
+		if err != nil {
+			return responseWithUsage(inputTokens, outputTokens), err
+		}
+		inputTokens += result.UsageMetadata.PromptTokenCount
+		outputTokens += result.UsageMetadata.CandidatesTokenCount
+		if len(result.Candidates) == 0 {
+			return responseWithUsage(inputTokens, outputTokens), errors.New("Gemini returned no candidates")
+		}
 
-	responseBody, err := io.ReadAll(io.LimitReader(response.Body, maxGeminiResponseBytes+1))
-	if err != nil {
-		return llm.Response{}, fmt.Errorf("read Gemini response: %w", err)
-	}
-	if len(responseBody) > maxGeminiResponseBytes {
-		return llm.Response{}, errors.New("Gemini response exceeded the size limit")
-	}
+		modelContent := result.Candidates[0].Content
+		calls := functionCalls(modelContent)
+		if len(calls) == 0 {
+			reply := generatedText(result)
+			if strings.TrimSpace(reply) == "" {
+				return responseWithUsage(inputTokens, outputTokens), errors.New("Gemini returned no generated text")
+			}
+			return llm.Response{
+				Text: reply,
+				Usage: llm.TokenUsage{
+					InputTokens:  inputTokens,
+					OutputTokens: outputTokens,
+				},
+			}, nil
+		}
+		if round >= maxGeminiToolRounds {
+			return responseWithUsage(inputTokens, outputTokens), errors.New("Gemini exceeded the PostgreSQL MCP tool-call limit")
+		}
+		if totalToolCalls+len(calls) > maxGeminiToolCalls {
+			return responseWithUsage(inputTokens, outputTokens), errors.New("Gemini exceeded the PostgreSQL MCP tool-call limit")
+		}
 
-	var result geminiResponse
-	if err := json.Unmarshal(responseBody, &result); err != nil {
-		return llm.Response{}, fmt.Errorf("decode Gemini response: %w", err)
+		contents = append(contents, modelContent)
+		toolResponses := make([]geminiPart, 0, len(calls))
+		for _, call := range calls {
+			totalToolCalls++
+			if totalToolCalls > maxGeminiToolCalls {
+				return responseWithUsage(inputTokens, outputTokens), errors.New("Gemini exceeded the PostgreSQL MCP tool-call limit")
+			}
+			if _, allowed := allowedTools[call.Name]; !allowed {
+				return responseWithUsage(inputTokens, outputTokens), fmt.Errorf("Gemini requested an unlisted MCP tool %q", call.Name)
+			}
+			toolResult, err := client.toolProvider.CallTool(
+				ctx,
+				prompt.PostgresMCPUserID,
+				call.Name,
+				call.Args,
+			)
+			if err != nil {
+				return responseWithUsage(inputTokens, outputTokens), fmt.Errorf("execute PostgreSQL MCP tool %q: %w", call.Name, err)
+			}
+			response, err := functionResponsePayload(toolResult)
+			if err != nil {
+				return responseWithUsage(inputTokens, outputTokens), fmt.Errorf("encode PostgreSQL MCP tool response: %w", err)
+			}
+			toolResponses = append(toolResponses, geminiPart{
+				FunctionResponse: &geminiFunctionResponse{
+					Name:     call.Name,
+					Response: response,
+				},
+			})
+		}
+		contents = append(contents, geminiContent{Role: "user", Parts: toolResponses})
+		if prompt.EnsureUsageBudget != nil {
+			nextInputTokens, err := client.countTokensForContents(ctx, prompt, contents, tools)
+			if err != nil {
+				return responseWithUsage(inputTokens, outputTokens), fmt.Errorf("count Gemini tool continuation tokens: %w", err)
+			}
+			if err := prompt.EnsureUsageBudget(
+				ctx,
+				inputTokens+nextInputTokens,
+				outputTokens+int64(usagedomain.MaxOutputTokens),
+			); err != nil {
+				return responseWithUsage(inputTokens, outputTokens), err
+			}
+		}
 	}
-
-	reply := generatedText(result)
-	if strings.TrimSpace(reply) == "" {
-		return llm.Response{}, errors.New("Gemini returned no generated text")
-	}
-
-	return llm.Response{
-		Text: reply,
-		Usage: llm.TokenUsage{
-			InputTokens:  result.UsageMetadata.PromptTokenCount,
-			OutputTokens: result.UsageMetadata.CandidatesTokenCount,
-		},
-	}, nil
 }
 
 func (client *GeminiClient) Stream(
@@ -72,6 +125,16 @@ func (client *GeminiClient) Stream(
 ) (llm.Response, error) {
 	if onChunk == nil {
 		return llm.Response{}, errors.New("Gemini stream callback is required")
+	}
+	if prompt.PostgresMCPUserID != "" && client.toolProvider != nil {
+		result, err := client.Respond(ctx, prompt)
+		if err != nil {
+			return llm.Response{}, err
+		}
+		if err := onChunk(result.Text); err != nil {
+			return result, fmt.Errorf("deliver Gemini response chunk: %w", err)
+		}
+		return result, nil
 	}
 
 	streamURL := client.streamURL
@@ -174,8 +237,27 @@ func (client *GeminiClient) Stream(
 	}, nil
 }
 
+func responseWithUsage(inputTokens, outputTokens int64) llm.Response {
+	return llm.Response{Usage: llm.TokenUsage{
+		InputTokens:  inputTokens,
+		OutputTokens: outputTokens,
+	}}
+}
+
 func (client *GeminiClient) newRequest(ctx context.Context, endpoint string, prompt llm.Prompt) (*http.Request, error) {
 	payload := requestPayload(prompt)
+	payload.GenerationConfig = &geminiGenerationConfig{
+		MaxOutputTokens: usagedomain.MaxOutputTokens,
+	}
+	return client.newRequestWithPayload(ctx, endpoint, prompt, payload)
+}
+
+func (client *GeminiClient) newRequestWithPayload(
+	ctx context.Context,
+	endpoint string,
+	prompt llm.Prompt,
+	payload geminiRequest,
+) (*http.Request, error) {
 	payload.GenerationConfig = &geminiGenerationConfig{
 		MaxOutputTokens: usagedomain.MaxOutputTokens,
 	}
@@ -209,6 +291,149 @@ func (client *GeminiClient) newRequest(ctx context.Context, endpoint string, pro
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("x-goog-api-key", client.apiKey)
 	return request, nil
+}
+
+func (client *GeminiClient) generateContent(
+	ctx context.Context,
+	prompt llm.Prompt,
+	contents []geminiContent,
+	tools []llm.Tool,
+) (geminiResponse, error) {
+	payload := requestPayload(prompt)
+	payload.Contents = contents
+	payload.Tools = geminiTools(tools)
+	request, err := client.newRequestWithPayload(ctx, client.endpoint, prompt, payload)
+	if err != nil {
+		return geminiResponse{}, err
+	}
+	response, err := client.httpClient.Do(request)
+	if err != nil {
+		return geminiResponse{}, fmt.Errorf("send Gemini request: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return geminiResponse{}, readGeminiHTTPError(response)
+	}
+	responseBody, err := io.ReadAll(io.LimitReader(response.Body, maxGeminiResponseBytes+1))
+	if err != nil {
+		return geminiResponse{}, fmt.Errorf("read Gemini response: %w", err)
+	}
+	if len(responseBody) > maxGeminiResponseBytes {
+		return geminiResponse{}, errors.New("Gemini response exceeded the size limit")
+	}
+	var result geminiResponse
+	if err := json.Unmarshal(responseBody, &result); err != nil {
+		return geminiResponse{}, fmt.Errorf("decode Gemini response: %w", err)
+	}
+	return result, nil
+}
+
+func (client *GeminiClient) toolsForPrompt(ctx context.Context, prompt llm.Prompt) ([]llm.Tool, error) {
+	if prompt.PostgresMCPUserID == "" || client.toolProvider == nil {
+		return nil, nil
+	}
+	tools, err := client.toolProvider.ListTools(ctx, prompt.PostgresMCPUserID)
+	if err != nil {
+		return nil, fmt.Errorf("load PostgreSQL MCP tools: %w", err)
+	}
+	seen := make(map[string]struct{}, len(tools))
+	for index := range tools {
+		tool := &tools[index]
+		if strings.TrimSpace(tool.Name) == "" || len(tool.InputSchema) == 0 || !json.Valid(tool.InputSchema) {
+			return nil, errors.New("PostgreSQL MCP returned a tool with an invalid schema")
+		}
+		if _, exists := seen[tool.Name]; exists {
+			return nil, fmt.Errorf("PostgreSQL MCP returned duplicate tool %q", tool.Name)
+		}
+		seen[tool.Name] = struct{}{}
+		schema, err := normalizeGeminiSchema(tool.InputSchema)
+		if err != nil {
+			return nil, fmt.Errorf("normalize PostgreSQL MCP tool %q schema for Gemini: %w", tool.Name, err)
+		}
+		tool.InputSchema = schema
+	}
+	return tools, nil
+}
+
+func normalizeGeminiSchema(input json.RawMessage) (json.RawMessage, error) {
+	decoder := json.NewDecoder(bytes.NewReader(input))
+	decoder.UseNumber()
+
+	var schema any
+	if err := decoder.Decode(&schema); err != nil {
+		return nil, fmt.Errorf("decode JSON schema: %w", err)
+	}
+	if _, ok := schema.(map[string]any); !ok {
+		return nil, errors.New("JSON schema must be an object")
+	}
+	removeUnsupportedGeminiSchemaFields(schema)
+
+	normalized, err := json.Marshal(schema)
+	if err != nil {
+		return nil, fmt.Errorf("encode normalized JSON schema: %w", err)
+	}
+	return normalized, nil
+}
+
+func removeUnsupportedGeminiSchemaFields(value any) {
+	switch value := value.(type) {
+	case map[string]any:
+		delete(value, "additionalProperties")
+		for key, child := range value {
+			switch key {
+			case "default", "example", "examples", "const", "enum":
+				continue
+			}
+			removeUnsupportedGeminiSchemaFields(child)
+		}
+	case []any:
+		for _, child := range value {
+			removeUnsupportedGeminiSchemaFields(child)
+		}
+	}
+}
+
+func geminiTools(tools []llm.Tool) []geminiTool {
+	if len(tools) == 0 {
+		return nil
+	}
+	declarations := make([]geminiFunctionDeclaration, 0, len(tools))
+	for _, tool := range tools {
+		declarations = append(declarations, geminiFunctionDeclaration{
+			Name:        tool.Name,
+			Description: tool.Description,
+			Parameters:  tool.InputSchema,
+		})
+	}
+	return []geminiTool{{FunctionDeclarations: declarations}}
+}
+
+func functionCalls(content geminiContent) []geminiFunctionCall {
+	calls := make([]geminiFunctionCall, 0)
+	for _, part := range content.Parts {
+		if part.FunctionCall != nil {
+			calls = append(calls, *part.FunctionCall)
+		}
+	}
+	return calls
+}
+
+func functionResponsePayload(result llm.ToolResult) (json.RawMessage, error) {
+	if len(result.Response) == 0 || !json.Valid(result.Response) {
+		return nil, errors.New("PostgreSQL MCP returned an invalid tool response")
+	}
+	var response map[string]json.RawMessage
+	if err := json.Unmarshal(result.Response, &response); err != nil || response == nil {
+		response = map[string]json.RawMessage{"result": result.Response}
+	}
+	if result.IsError {
+		response["isError"] = json.RawMessage("true")
+	}
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		return nil, fmt.Errorf("encode PostgreSQL MCP function response: %w", err)
+	}
+	return encoded, nil
 }
 
 func requestPayload(prompt llm.Prompt) geminiRequest {
@@ -257,6 +482,23 @@ func tokenCountPayload(model string, prompt llm.Prompt) geminiTokenCountRequest 
 
 func (client *GeminiClient) CountPromptTokens(ctx context.Context, prompt llm.Prompt) (int64, error) {
 	payload := tokenCountPayload(client.model, prompt)
+	tools, err := client.toolsForPrompt(ctx, prompt)
+	if err != nil {
+		return 0, err
+	}
+	payload.GenerateContentRequest.Tools = geminiTools(tools)
+	return client.countTokens(ctx, client.endpoint, payload)
+}
+
+func (client *GeminiClient) countTokensForContents(
+	ctx context.Context,
+	prompt llm.Prompt,
+	contents []geminiContent,
+	tools []llm.Tool,
+) (int64, error) {
+	payload := tokenCountPayload(client.model, prompt)
+	payload.GenerateContentRequest.Contents = contents
+	payload.GenerateContentRequest.Tools = geminiTools(tools)
 	return client.countTokens(ctx, client.endpoint, payload)
 }
 
