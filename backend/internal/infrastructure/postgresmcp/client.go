@@ -21,9 +21,10 @@ import (
 
 const (
 	maxMCPResponseBytes   = 1 << 20
+	maxCachedToolSets     = 256
 	mcpProtocolVersion    = "2025-03-26"
-	resolverKeyHeader     = "X-Postgres-MCP-Resolver-Key"
-	resolverUserIDHeader  = "X-Postgres-MCP-User-ID"
+	resolverKeyHeader     = "X-MCP-Resolver-Key"
+	resolverUserIDHeader  = "X-MCP-User-ID"
 	protocolVersionHeader = "MCP-Protocol-Version"
 )
 
@@ -32,8 +33,12 @@ type HTTPToolProvider struct {
 	resolverKey string
 	client      *http.Client
 	toolsMu     sync.Mutex
-	tools       []llm.Tool
-	toolsLoaded time.Time
+	tools       map[string]cachedToolSet
+}
+
+type cachedToolSet struct {
+	tools  []llm.Tool
+	loaded time.Time
 }
 
 type jsonRPCRequest struct {
@@ -84,6 +89,7 @@ func NewHTTPToolProvider(endpoint, resolverKey string, timeout time.Duration) (*
 	return &HTTPToolProvider{
 		endpoint:    endpoint,
 		resolverKey: resolverKey,
+		tools:       make(map[string]cachedToolSet),
 		client: &http.Client{
 			Timeout: timeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -99,8 +105,14 @@ func (provider *HTTPToolProvider) ListTools(ctx context.Context, userID string) 
 	}
 	provider.toolsMu.Lock()
 	defer provider.toolsMu.Unlock()
-	if time.Since(provider.toolsLoaded) < time.Minute && len(provider.tools) > 0 {
-		return cloneTools(provider.tools), nil
+	now := time.Now()
+	for cachedUserID, cached := range provider.tools {
+		if now.Sub(cached.loaded) >= time.Minute {
+			delete(provider.tools, cachedUserID)
+		}
+	}
+	if cached, ok := provider.tools[userID]; ok && len(cached.tools) > 0 {
+		return cloneTools(cached.tools), nil
 	}
 	if err := provider.initialize(ctx, userID); err != nil {
 		return nil, err
@@ -111,16 +123,16 @@ func (provider *HTTPToolProvider) ListTools(ctx context.Context, userID string) 
 		Method:  "tools/list",
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list PostgreSQL MCP tools: %w", err)
+		return nil, fmt.Errorf("list MCP tools: %w", err)
 	}
 	var response mcpListToolsResult
 	if err := json.Unmarshal(result, &response); err != nil {
-		return nil, fmt.Errorf("decode PostgreSQL MCP tools: %w", err)
+		return nil, fmt.Errorf("decode MCP tools: %w", err)
 	}
 	tools := make([]llm.Tool, 0, len(response.Tools))
 	for _, tool := range response.Tools {
 		if tool.Name == "" || len(tool.InputSchema) == 0 || !json.Valid(tool.InputSchema) {
-			return nil, errors.New("PostgreSQL MCP returned a tool with an invalid schema")
+			return nil, errors.New("MCP server returned a tool with an invalid schema")
 		}
 		tools = append(tools, llm.Tool{
 			Name:        tool.Name,
@@ -128,8 +140,18 @@ func (provider *HTTPToolProvider) ListTools(ctx context.Context, userID string) 
 			InputSchema: append(json.RawMessage(nil), tool.InputSchema...),
 		})
 	}
-	provider.tools = cloneTools(tools)
-	provider.toolsLoaded = time.Now()
+	if _, exists := provider.tools[userID]; !exists && len(provider.tools) >= maxCachedToolSets {
+		oldestUserID := ""
+		var oldestTime time.Time
+		for cachedUserID, cached := range provider.tools {
+			if oldestUserID == "" || cached.loaded.Before(oldestTime) {
+				oldestUserID = cachedUserID
+				oldestTime = cached.loaded
+			}
+		}
+		delete(provider.tools, oldestUserID)
+	}
+	provider.tools[userID] = cachedToolSet{tools: cloneTools(tools), loaded: now}
 	return tools, nil
 }
 
@@ -159,7 +181,7 @@ func (provider *HTTPToolProvider) CallTool(
 		Arguments json.RawMessage `json:"arguments"`
 	}{Name: name, Arguments: arguments})
 	if err != nil {
-		return llm.ToolResult{}, fmt.Errorf("encode PostgreSQL MCP tool call: %w", err)
+		return llm.ToolResult{}, fmt.Errorf("encode MCP tool call: %w", err)
 	}
 	result, err := provider.send(ctx, userID, jsonRPCRequest{
 		JSONRPC: "2.0",
@@ -168,11 +190,11 @@ func (provider *HTTPToolProvider) CallTool(
 		Params:  params,
 	})
 	if err != nil {
-		return llm.ToolResult{}, fmt.Errorf("call PostgreSQL MCP tool %q: %w", name, err)
+		return llm.ToolResult{}, fmt.Errorf("call MCP tool %q: %w", name, err)
 	}
 	var response mcpCallToolResult
 	if err := json.Unmarshal(result, &response); err != nil {
-		return llm.ToolResult{}, fmt.Errorf("decode PostgreSQL MCP tool result: %w", err)
+		return llm.ToolResult{}, fmt.Errorf("decode MCP tool result: %w", err)
 	}
 	content, err := toolResponseJSON(response)
 	if err != nil {
@@ -205,10 +227,10 @@ func (provider *HTTPToolProvider) initialize(ctx context.Context, userID string)
 		Method:  "initialize",
 		Params:  params,
 	}); err != nil {
-		return fmt.Errorf("initialize PostgreSQL MCP session: %w", err)
+		return fmt.Errorf("initialize MCP session: %w", err)
 	}
 	if err := provider.notifyInitialized(ctx, userID); err != nil {
-		return fmt.Errorf("finish PostgreSQL MCP initialization: %w", err)
+		return fmt.Errorf("finish MCP initialization: %w", err)
 	}
 	return nil
 }

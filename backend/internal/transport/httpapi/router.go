@@ -18,6 +18,8 @@ func NewRouter(
 	settingsHandler *SettingsHandler,
 	postgresMCPSettingsHandler *PostgresMCPSettingsHandler,
 	postgresMCPResolverHandler *PostgresMCPResolverHandler,
+	googleSheetsHandler *GoogleSheetsHandler,
+	mcpAccessHandler *MCPAccessHandler,
 	allowedOrigins []string,
 	logger *slog.Logger,
 ) *gin.Engine {
@@ -30,6 +32,7 @@ func NewRouter(
 	router.POST("/auth/login", authHandler.Login)
 	router.POST("/auth/logout", authHandler.Logout)
 	router.GET("/auth/me", authHandler.CurrentUser)
+	router.POST("/internal/mcp/resolve", postgresMCPResolverHandler.Resolve)
 	router.POST("/internal/postgres-mcp/resolve", postgresMCPResolverHandler.Resolve)
 
 	authenticated := router.Group("")
@@ -48,5 +51,13 @@ func NewRouter(
 	authenticated.PUT("/settings/postgres-connection", postgresMCPSettingsHandler.Save)
 	authenticated.POST("/settings/postgres-connection/token", postgresMCPSettingsHandler.RotateToken)
 	authenticated.DELETE("/settings/postgres-connection", postgresMCPSettingsHandler.Delete)
+	authenticated.GET("/settings/google-sheets", googleSheetsHandler.Get)
+	authenticated.POST("/settings/google-sheets", googleSheetsHandler.Connect)
+	authenticated.GET("/settings/google-sheets/spreadsheets", googleSheetsHandler.ListSpreadsheets)
+	authenticated.PUT("/settings/google-sheets/spreadsheet", googleSheetsHandler.SelectSpreadsheet)
+	authenticated.DELETE("/settings/google-sheets", googleSheetsHandler.Delete)
+	authenticated.GET("/settings/mcp-access", mcpAccessHandler.Get)
+	authenticated.POST("/settings/mcp-access/token", mcpAccessHandler.RotateToken)
+	authenticated.DELETE("/settings/mcp-access/token", mcpAccessHandler.Delete)
 	return router
 }

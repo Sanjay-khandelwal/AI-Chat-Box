@@ -672,6 +672,58 @@ a {
   opacity: 0.6;
 }
 
+.mcp-google-sheets-controls {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.mcp-google-sheets-file,
+.mcp-google-sheets-select {
+  display: flex;
+  min-width: min(280px, 100%);
+  flex-direction: column;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mcp-google-sheets-empty {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mcp-google-sheets-file input,
+.mcp-google-sheets-select select {
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+.mcp-connection-secondary {
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mcp-connection-secondary:disabled {
+  opacity: 0.6;
+}
+
 .system-prompt-panel.postgres-mcp-settings-dialog {
   width: min(720px, 100%);
   max-height: calc(100dvh - 32px);
@@ -1752,6 +1804,10 @@ a {
   .mcp-connection-action {
     grid-column: 2;
     justify-self: start;
+  }
+
+  .mcp-google-sheets-controls {
+    grid-column: 2;
   }
 
   .postgres-mcp-page {

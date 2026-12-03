@@ -16,9 +16,13 @@ type fakeToolProvider struct {
 	calledName string
 	calledArgs json.RawMessage
 	callCount  int
+	tools      []llm.Tool
 }
 
 func (provider *fakeToolProvider) ListTools(context.Context, string) ([]llm.Tool, error) {
+	if len(provider.tools) > 0 {
+		return provider.tools, nil
+	}
 	return []llm.Tool{{
 		Name:        "list_tables",
 		Description: "List tables in a PostgreSQL schema.",
@@ -79,8 +83,8 @@ func TestRespondInvokesPostgresMCPFunctionAndContinuesGeneration(t *testing.T) {
 	client.httpClient = server.Client()
 
 	response, err := client.Respond(context.Background(), llm.Prompt{
-		Text:              "What tables are available?",
-		PostgresMCPUserID: "user-123",
+		Text:      "What tables are available?",
+		MCPUserID: "user-123",
 		EnsureUsageBudget: func(_ context.Context, inputTokens, outputTokens int64) error {
 			budgetInput = inputTokens
 			budgetOutput = outputTokens
@@ -163,14 +167,161 @@ func TestCountPromptTokensRemovesUnsupportedMCPToolSchemaFields(t *testing.T) {
 	client.httpClient = server.Client()
 
 	count, err := client.CountPromptTokens(context.Background(), llm.Prompt{
-		Text:              "List the tables",
-		PostgresMCPUserID: "user-123",
+		Text:      "List the tables",
+		MCPUserID: "user-123",
 	})
 	if err != nil {
 		t.Fatalf("CountPromptTokens() error = %v", err)
 	}
 	if count != 10 {
 		t.Fatalf("token count = %d, want 10", count)
+	}
+}
+
+func TestCountPromptTokensAcceptsGoogleSheetsCellValueSchema(t *testing.T) {
+	toolProvider := &fakeToolProvider{tools: []llm.Tool{{
+		Name: "update_sheet_cells",
+		InputSchema: json.RawMessage(`{
+			"type":"object",
+			"properties":{
+				"values":{
+					"type":"array",
+					"items":{"type":"array","items":{"anyOf":[
+						{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}
+					]}}
+				}
+			}
+		}`),
+	}}}
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var payload struct {
+			GenerateContentRequest struct {
+				Tools []struct {
+					FunctionDeclarations []struct {
+						Parameters struct {
+							Properties map[string]json.RawMessage `json:"properties"`
+						} `json:"parameters"`
+					} `json:"functionDeclarations"`
+				} `json:"tools"`
+			} `json:"generateContentRequest"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Errorf("decode Gemini token count request: %v", err)
+		}
+		if len(payload.GenerateContentRequest.Tools) != 1 ||
+			len(payload.GenerateContentRequest.Tools[0].FunctionDeclarations) != 1 {
+			t.Fatalf("Gemini tool declarations = %+v, want one declaration", payload.GenerateContentRequest.Tools)
+		}
+		var valuesSchema struct {
+			Items struct {
+				Items struct {
+					AnyOf []struct {
+						Type string `json:"type"`
+					} `json:"anyOf"`
+				} `json:"items"`
+			} `json:"items"`
+		}
+		properties := payload.GenerateContentRequest.Tools[0].FunctionDeclarations[0].Parameters.Properties
+		if err := json.Unmarshal(properties["values"], &valuesSchema); err != nil {
+			t.Errorf("decode Gemini cell value schema: %v", err)
+		}
+		gotTypes := make(map[string]bool, len(valuesSchema.Items.Items.AnyOf))
+		for _, option := range valuesSchema.Items.Items.AnyOf {
+			gotTypes[option.Type] = true
+		}
+		for _, typeName := range []string{"string", "number", "boolean", "null"} {
+			if !gotTypes[typeName] {
+				t.Errorf("Gemini cell union omits %q", typeName)
+			}
+		}
+
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"totalTokens":10}`))
+	}))
+	defer server.Close()
+
+	client := NewGeminiClientWithToolProvider(
+		"test-key",
+		"test-model",
+		time.Second,
+		"",
+		toolProvider,
+	)
+	client.endpoint = server.URL + "/models/test-model:generateContent"
+	client.httpClient = server.Client()
+
+	count, err := client.CountPromptTokens(context.Background(), llm.Prompt{
+		Text:      "Update spreadsheet cells",
+		MCPUserID: "user-123",
+	})
+	if err != nil {
+		t.Fatalf("CountPromptTokens() error = %v", err)
+	}
+	if count != 10 {
+		t.Fatalf("token count = %d, want 10", count)
+	}
+}
+
+func TestGoogleSheetsWriteRequiresExactConfirmation(t *testing.T) {
+	prompt := llm.Prompt{
+		MCPWriteConfirmedTool: "update_sheet_cells",
+		MCPWriteConfirmedArgs: json.RawMessage(`{"spreadsheet_id":"sheet-1","range":"A1","values":[["approved"]]}`),
+	}
+	matchingArguments := json.RawMessage(`{"values":[["approved"]],"range":"A1","spreadsheet_id":"sheet-1"}`)
+	if !googleSheetsWriteApproved(prompt, "update_sheet_cells", matchingArguments) {
+		t.Fatal("googleSheetsWriteApproved() rejected the exact confirmed operation")
+	}
+	if googleSheetsWriteApproved(prompt, "append_sheet_rows", matchingArguments) {
+		t.Fatal("googleSheetsWriteApproved() accepted a different tool")
+	}
+	if googleSheetsWriteApproved(prompt, "update_sheet_cells", json.RawMessage(`{"spreadsheet_id":"sheet-2"}`)) {
+		t.Fatal("googleSheetsWriteApproved() accepted different arguments")
+	}
+	if googleSheetsWriteApproved(llm.Prompt{}, "update_sheet_cells", matchingArguments) {
+		t.Fatal("googleSheetsWriteApproved() accepted a write without confirmation")
+	}
+}
+
+func TestRespondBlocksGoogleSheetsWriteUntilConfirmed(t *testing.T) {
+	const arguments = `{"spreadsheet_id":"sheet-1","sheet_name":"Sheet1","range":"A1","values":[["approved"]]}`
+	toolProvider := &fakeToolProvider{tools: []llm.Tool{{
+		Name:        "update_sheet_cells",
+		Description: "Update selected spreadsheet cells.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"spreadsheet_id":{"type":"string"}}}`),
+	}}}
+	var generationRequests int
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		generationRequests++
+		writer.Header().Set("Content-Type", "application/json")
+		if generationRequests == 1 {
+			_, _ = writer.Write([]byte(`{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"update_sheet_cells","args":` + arguments + `}}]}}]}`))
+			return
+		}
+		_, _ = writer.Write([]byte(`{"candidates":[{"content":{"role":"model","parts":[{"text":"The cells were updated."}]}}]}`))
+	}))
+	defer server.Close()
+
+	client := NewGeminiClientWithToolProvider("test-key", "test-model", time.Second, "", toolProvider)
+	client.endpoint = server.URL + "/models/test-model:generateContent"
+	client.httpClient = server.Client()
+	prompt := llm.Prompt{Text: "Set the status to approved.", MCPUserID: "user-1"}
+	response, err := client.Respond(context.Background(), prompt)
+	if err != nil {
+		t.Fatalf("Respond() unconfirmed error = %v", err)
+	}
+	if toolProvider.callCount != 0 || !strings.Contains(response.Text, "Pending Google Sheets change:") {
+		t.Fatalf("unconfirmed write result = %q; MCP calls=%d", response.Text, toolProvider.callCount)
+	}
+
+	generationRequests = 0
+	prompt.MCPWriteConfirmedTool = "update_sheet_cells"
+	prompt.MCPWriteConfirmedArgs = json.RawMessage(arguments)
+	response, err = client.Respond(context.Background(), prompt)
+	if err != nil {
+		t.Fatalf("Respond() confirmed error = %v", err)
+	}
+	if toolProvider.callCount != 1 || response.Text != "The cells were updated." {
+		t.Fatalf("confirmed response = %q; MCP calls=%d", response.Text, toolProvider.callCount)
 	}
 }
 
@@ -202,8 +353,8 @@ func TestRespondAllowsMoreThanPreviousPostgresMCPToolLimits(t *testing.T) {
 	client.httpClient = server.Client()
 
 	response, err := client.Respond(context.Background(), llm.Prompt{
-		Text:              "Inspect the database",
-		PostgresMCPUserID: "user-123",
+		Text:      "Inspect the database",
+		MCPUserID: "user-123",
 	})
 	if err != nil {
 		t.Fatalf("Respond() error = %v", err)

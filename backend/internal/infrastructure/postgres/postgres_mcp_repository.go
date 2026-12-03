@@ -115,6 +115,26 @@ func (repository *PostgresMCPRepository) ResolveConnection(
 	return ciphertext, nil
 }
 
+func (repository *PostgresMCPRepository) ResolveUserID(
+	ctx context.Context,
+	tokenHash string,
+) (string, error) {
+	var userID string
+	err := repository.database.QueryRowContext(ctx, `
+		SELECT user_id::text
+		FROM postgres_mcp_connections
+		WHERE token_hash = $1`,
+		tokenHash,
+	).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", domain.ErrInvalidToken
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolve PostgreSQL MCP token owner: %w", err)
+	}
+	return userID, nil
+}
+
 func (repository *PostgresMCPRepository) ResolveConnectionForUser(
 	ctx context.Context,
 	userID string,

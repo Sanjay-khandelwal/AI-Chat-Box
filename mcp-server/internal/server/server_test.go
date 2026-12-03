@@ -45,7 +45,7 @@ func TestResolveConnectionUsesResolverAndUserTokens(t *testing.T) {
 		if got := request.Header.Get("Authorization"); got != "Bearer per-user-token" {
 			t.Errorf("Authorization = %q, want per-user bearer", got)
 		}
-		if got := request.Header.Get("X-Postgres-MCP-Resolver-Key"); got != "internal-service-key" {
+		if got := request.Header.Get("X-MCP-Resolver-Key"); got != "internal-service-key" {
 			t.Errorf("resolver key header = %q, want internal service key", got)
 		}
 		writer.Header().Set("Content-Type", "application/json")
@@ -86,6 +86,50 @@ func TestResolveConnectionRejectsInvalidUserToken(t *testing.T) {
 	)
 	if status != http.StatusUnauthorized || err == nil {
 		t.Fatalf("resolveConnection() = status %d, error %v; want unauthorized error", status, err)
+	}
+}
+
+func TestResolveConnectionsCarriesSelectedSpreadsheet(t *testing.T) {
+	resolver := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(
+			`{"googleAccessToken":"short-lived-token","googleSpreadsheetId":"selected-sheet"}`,
+		))
+	}))
+	defer resolver.Close()
+
+	connections, status, err := resolveConnections(
+		context.Background(),
+		resolver.URL,
+		"internal-service-key",
+		"per-user-token",
+		resolver.Client(),
+	)
+	if err != nil {
+		t.Fatalf("resolveConnections() error = %v", err)
+	}
+	if status != http.StatusOK || connections.GoogleAccessToken != "short-lived-token" ||
+		connections.GoogleSpreadsheetID != "selected-sheet" {
+		t.Fatalf("resolved connections = %#v, status %d", connections, status)
+	}
+}
+
+func TestResolveConnectionsRejectsGoogleTokenWithoutSelectedSpreadsheet(t *testing.T) {
+	resolver := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"googleAccessToken":"short-lived-token"}`))
+	}))
+	defer resolver.Close()
+
+	_, status, err := resolveConnections(
+		context.Background(),
+		resolver.URL,
+		"internal-service-key",
+		"per-user-token",
+		resolver.Client(),
+	)
+	if err == nil || status != http.StatusBadGateway {
+		t.Fatalf("resolveConnections() = status %d, error %v; want bad gateway", status, err)
 	}
 }
 

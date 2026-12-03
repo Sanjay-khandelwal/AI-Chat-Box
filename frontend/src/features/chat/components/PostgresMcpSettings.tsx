@@ -92,7 +92,7 @@ export function PostgresMcpSettingsPanel({
 			setConnectionUrl('')
 			setNotice(
 				value.accessToken
-					? 'Connection verified and saved successfully. Copy your MCP token now; it is shown only once.'
+					? 'Connection verified and saved successfully. Copy this PostgreSQL-only token now; it is shown only once.'
 					: 'Connection verified and updated. Your existing MCP token is unchanged.',
 			)
 		} catch (saveError) {
@@ -111,7 +111,7 @@ export function PostgresMcpSettingsPanel({
 			setSettings(value)
 			onSettingsChange(value)
 			setAccessToken(value.accessToken ?? '')
-			setNotice('New token created. Copy it now; it is only shown once.')
+			setNotice('New PostgreSQL-only token created. Copy it now; it is only shown once.')
 		} catch (rotateError) {
 			setError(settingsErrorMessage(rotateError))
 		} finally {
@@ -309,7 +309,7 @@ export function PostgresMcpSettingsPanel({
 				)}
 				{accessToken && (
 					<div className="postgres-mcp-token">
-						<label htmlFor="postgres-mcp-token">One-time MCP bearer token</label>
+						<label htmlFor="postgres-mcp-token">Legacy PostgreSQL-only bearer token</label>
 						<textarea id="postgres-mcp-token" readOnly value={accessToken} />
 						<button type="button" onClick={() => void copyToken()} disabled={busy}>
 							Copy token

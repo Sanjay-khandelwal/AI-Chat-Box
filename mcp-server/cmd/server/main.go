@@ -15,8 +15,8 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"postgres-mcp/internal/postgres"
-	mcpserver "postgres-mcp/internal/server"
+	"mcp-server/internal/postgres"
+	mcpserver "mcp-server/internal/server"
 )
 
 func main() {
@@ -69,7 +69,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		slog.Info("PostgreSQL MCP HTTP server starting", "address", address)
+		slog.Info("AI Chat Box MCP HTTP server starting", "address", address)
 		if err := serveHTTP(ctx, address, handler); err != nil {
 			return err
 		}

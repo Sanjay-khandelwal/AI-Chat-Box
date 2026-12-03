@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	applicationusage "ai-chat-box/internal/application/usage"
 	conversationdomain "ai-chat-box/internal/domain/conversation"
 	"ai-chat-box/internal/domain/document"
+	googlesheetsdomain "ai-chat-box/internal/domain/googlesheets"
 	"ai-chat-box/internal/domain/llm"
 	postgresmcpdomain "ai-chat-box/internal/domain/postgresmcp"
 	settingsdomain "ai-chat-box/internal/domain/settings"
@@ -41,9 +43,15 @@ type postgresMCPAccess interface {
 	Get(context.Context, string) (postgresmcpdomain.Configuration, error)
 }
 
+type googleSheetsMCPAccess interface {
+	Enabled() bool
+	Get(context.Context, string) (googlesheetsdomain.Configuration, error)
+}
+
 const (
-	maxHistoryMessages   = 20
-	maxHistoryCharacters = 64_000
+	maxHistoryMessages             = 20
+	maxHistoryCharacters           = 64_000
+	pendingGoogleSheetsWritePrefix = "Pending Google Sheets change: "
 )
 
 type service struct {
@@ -55,6 +63,7 @@ type service struct {
 	usage             applicationusage.Service
 	tokenCounter      llm.TokenCounter
 	postgresMCP       postgresMCPAccess
+	googleSheetsMCP   googleSheetsMCPAccess
 	model             string
 }
 
@@ -68,7 +77,28 @@ func NewService(
 	conversations conversationStore,
 	usageService applicationusage.Service,
 	model string,
-	postgresMCPAccess ...postgresMCPAccess,
+	postgresAccesses ...postgresMCPAccess,
+) Service {
+	var postgresAccess postgresMCPAccess
+	if len(postgresAccesses) > 0 {
+		postgresAccess = postgresAccesses[0]
+	}
+	return NewServiceWithMCPAccess(
+		responder, systemPrompt, systemPromptStore, documentContext, conversations,
+		usageService, model, postgresAccess, nil,
+	)
+}
+
+func NewServiceWithMCPAccess(
+	responder llm.Responder,
+	systemPrompt string,
+	systemPromptStore systemPromptStore,
+	documentContext documentContext,
+	conversations conversationStore,
+	usageService applicationusage.Service,
+	model string,
+	postgresAccess postgresMCPAccess,
+	googleSheetsAccess googleSheetsMCPAccess,
 ) Service {
 	current := &service{
 		responder:         responder,
@@ -78,9 +108,8 @@ func NewService(
 		conversations:     conversations,
 		usage:             usageService,
 		model:             model,
-	}
-	if len(postgresMCPAccess) > 0 {
-		current.postgresMCP = postgresMCPAccess[0]
+		postgresMCP:       postgresAccess,
+		googleSheetsMCP:   googleSheetsAccess,
 	}
 	if counter, ok := responder.(llm.TokenCounter); ok {
 		current.tokenCounter = counter
@@ -390,7 +419,9 @@ func (service *service) preparePrompt(
 		return llm.Prompt{}, nil, ErrEmptyMessage
 	}
 	prompt.SystemInstruction = service.systemPrompt
-	prompt.PostgresMCPUserID = ""
+	prompt.MCPUserID = ""
+	prompt.MCPWriteConfirmedTool = ""
+	prompt.MCPWriteConfirmedArgs = nil
 	prompt.EnsureUsageBudget = nil
 	if userID != "" && service.postgresMCP != nil {
 		configuration, err := service.postgresMCP.Get(ctx, userID)
@@ -398,19 +429,37 @@ func (service *service) preparePrompt(
 			return llm.Prompt{}, nil, fmt.Errorf("load PostgreSQL MCP settings: %w", err)
 		}
 		if configuration.Connected {
-			prompt.PostgresMCPUserID = userID
+			prompt.MCPUserID = userID
 			prompt.SystemInstruction += "\n\nUse the PostgreSQL MCP tools only when the user's database is relevant. They are read-only; do not imply that you changed database data."
 		}
 	}
+	if userID != "" && service.googleSheetsMCP != nil && service.googleSheetsMCP.Enabled() {
+		configuration, err := service.googleSheetsMCP.Get(ctx, userID)
+		if err != nil {
+			return llm.Prompt{}, nil, fmt.Errorf("load Google Sheets MCP settings: %w", err)
+		}
+		if configuration.Connected {
+			prompt.MCPUserID = userID
+			prompt.SystemInstruction += fmt.Sprintf(
+				"\n\nFor Google Sheets requests, use only the user's selected spreadsheet (ID: %s). Call list_worksheets to discover actual tab names; never guess a tab such as Sheet1 or ask the user for its name before checking. When exploring a tab, inspect its headers and a small sample with get_sheet_data (start with A1:Z5), then read or search relevant rows. Present retrieved rows as readable Markdown tables, use the first row as headers when appropriate, preserve the cell values as returned, and summarize relevant counts. If a result is truncated, say so. Before any spreadsheet write, explain the exact target and values and ask for confirmation. The user must reply exactly CONFIRM in a separate message before you attempt the write; report exactly what changed.",
+				configuration.SpreadsheetID,
+			)
+			if strings.TrimSpace(prompt.Text) == "CONFIRM" {
+				prompt.MCPWriteConfirmedTool, prompt.MCPWriteConfirmedArgs =
+					pendingGoogleSheetsWrite(prompt.History)
+			}
+		}
+	}
+
 	if userID != "" && service.systemPromptStore != nil {
 		configuration, err := service.systemPromptStore.Get(ctx, userID)
 		if err != nil {
 			return llm.Prompt{}, nil, fmt.Errorf("load system prompt settings: %w", err)
 		}
 		if strings.TrimSpace(configuration.SystemPrompt) != "" {
-			prompt.SystemInstruction = strings.TrimSpace(service.systemPrompt) +
+			prompt.SystemInstruction +=
 				"\n\n## Additional User System Instructions\n" +
-				strings.TrimSpace(configuration.SystemPrompt)
+					strings.TrimSpace(configuration.SystemPrompt)
 		}
 	}
 
@@ -463,6 +512,39 @@ func (service *service) preparePrompt(
 		}
 	}
 	return prompt, sources, nil
+}
+
+func pendingGoogleSheetsWrite(history []llm.Message) (string, json.RawMessage) {
+	for index := len(history) - 1; index >= 0; index-- {
+		message := history[index]
+		if message.Role == llm.UserRole && strings.TrimSpace(message.Content) == "CONFIRM" {
+			return "", nil
+		}
+		if message.Role != llm.AssistantRole {
+			continue
+		}
+		start := strings.Index(message.Content, pendingGoogleSheetsWritePrefix)
+		if start < 0 {
+			continue
+		}
+		payloadStart := start + len(pendingGoogleSheetsWritePrefix)
+		payloadEnd := strings.IndexByte(message.Content[payloadStart:], '\n')
+		if payloadEnd < 0 {
+			continue
+		}
+		payload := message.Content[payloadStart : payloadStart+payloadEnd]
+		var pending struct {
+			Tool      string          `json:"tool"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		if err := json.Unmarshal([]byte(payload), &pending); err != nil ||
+			(pending.Tool != "append_sheet_rows" && pending.Tool != "update_sheet_cells") ||
+			len(pending.Arguments) == 0 || !json.Valid(pending.Arguments) {
+			continue
+		}
+		return pending.Tool, pending.Arguments
+	}
+	return "", nil
 }
 
 func (service *service) withUsageBudget(

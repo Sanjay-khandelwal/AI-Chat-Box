@@ -12,6 +12,8 @@ import (
 	applicationauth "ai-chat-box/internal/application/auth"
 	"ai-chat-box/internal/application/chat"
 	applicationconversation "ai-chat-box/internal/application/conversation"
+	applicationgooglesheets "ai-chat-box/internal/application/googlesheets"
+	applicationmcpaccess "ai-chat-box/internal/application/mcpaccess"
 	applicationpostgresmcp "ai-chat-box/internal/application/postgresmcp"
 	applicationrag "ai-chat-box/internal/application/rag"
 	applicationsettings "ai-chat-box/internal/application/settings"
@@ -55,15 +57,20 @@ func run() error {
 	postgresMCPService := applicationpostgresmcp.NewService(
 		postgres.NewPostgresMCPRepository(database),
 		postgres.NewPostgresMCPConnectionValidator(),
-		cfg.PostgresMCPEncryptionKey,
+		cfg.MCPEncryptionKey,
 	)
+	googleSheetsService := applicationgooglesheets.NewService(
+		postgres.NewGoogleSheetsRepository(database),
+		cfg.MCPEncryptionKey,
+	)
+	mcpAccessService := applicationmcpaccess.NewService(postgres.NewMCPAccessRepository(database))
 	var postgresMCPAccess applicationpostgresmcp.Service
 	var toolProvider llm.ToolProvider
-	if cfg.PostgresMCPServerURL != "" {
+	if cfg.MCPServerURL != "" {
 		postgresMCPAccess = postgresMCPService
 		provider, err := infrastructurepostgresmcp.NewHTTPToolProvider(
-			cfg.PostgresMCPServerURL,
-			cfg.PostgresMCPResolverKey,
+			cfg.MCPServerURL,
+			cfg.MCPResolverKey,
 			cfg.LLMConfig.Timeout,
 		)
 		if err != nil {
@@ -99,16 +106,31 @@ func run() error {
 	)
 	authService := applicationauth.NewService(postgres.NewAuthRepository(database))
 	conversationService := applicationconversation.NewService(postgres.NewConversationRepository(database))
-	chatService := chat.NewService(
-		generator,
-		cfg.LLMConfig.SystemPrompt,
-		settingsService,
-		ragService,
-		conversationService,
-		usageService,
-		cfg.LLMConfig.GeminiModel,
-		postgresMCPAccess,
-	)
+	var chatService chat.Service
+	if toolProvider != nil {
+		chatService = chat.NewServiceWithMCPAccess(
+			generator,
+			cfg.LLMConfig.SystemPrompt,
+			settingsService,
+			ragService,
+			conversationService,
+			usageService,
+			cfg.LLMConfig.GeminiModel,
+			postgresMCPAccess,
+			googleSheetsService,
+		)
+	} else {
+		chatService = chat.NewService(
+			generator,
+			cfg.LLMConfig.SystemPrompt,
+			settingsService,
+			ragService,
+			conversationService,
+			usageService,
+			cfg.LLMConfig.GeminiModel,
+			postgresMCPAccess,
+		)
+	}
 	authHandler := httpapi.NewAuthHandler(authService, logger, cfg.AuthCookieSecure)
 	chatHandler := httpapi.NewChatHandler(chatService, logger)
 	conversationHandler := httpapi.NewConversationHandler(conversationService, chatService, logger)
@@ -116,14 +138,22 @@ func run() error {
 	settingsHandler := httpapi.NewSettingsHandler(settingsService, logger)
 	postgresMCPSettingsHandler := httpapi.NewPostgresMCPSettingsHandler(
 		postgresMCPService,
-		cfg.PostgresMCPServerURL,
+		cfg.MCPServerURL,
 		logger,
 	)
 	postgresMCPResolverHandler := httpapi.NewPostgresMCPResolverHandler(
 		postgresMCPService,
-		cfg.PostgresMCPResolverKey,
+		mcpAccessService,
+		googleSheetsService,
+		cfg.MCPResolverKey,
 		logger,
 	)
+	googleSheetsHandler := httpapi.NewGoogleSheetsHandler(
+		googleSheetsService,
+		logger,
+		cfg.MCPServerURL != "",
+	)
+	mcpAccessHandler := httpapi.NewMCPAccessHandler(mcpAccessService, cfg.MCPServerURL, logger)
 	handler := httpapi.NewRouter(
 		authHandler,
 		authService,
@@ -133,6 +163,8 @@ func run() error {
 		settingsHandler,
 		postgresMCPSettingsHandler,
 		postgresMCPResolverHandler,
+		googleSheetsHandler,
+		mcpAccessHandler,
 		cfg.CORSAllowedOrigins,
 		logger,
 	)

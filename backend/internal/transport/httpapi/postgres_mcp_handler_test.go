@@ -8,10 +8,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
-
+	appsheets "ai-chat-box/internal/application/googlesheets"
+	appmcpaccess "ai-chat-box/internal/application/mcpaccess"
+	sheetsdomain "ai-chat-box/internal/domain/googlesheets"
+	mcpaccessdomain "ai-chat-box/internal/domain/mcpaccess"
 	domain "ai-chat-box/internal/domain/postgresmcp"
 	"ai-chat-box/internal/transport/httpapi/middleware"
+
+	"github.com/gin-gonic/gin"
 )
 
 type fakePostgresMCPService struct {
@@ -48,10 +52,75 @@ func (service *fakePostgresMCPService) ResolveConnection(context.Context, string
 	return service.resolvedURL, nil
 }
 
-func (service *fakePostgresMCPService) ResolveConnectionForUser(_ context.Context, userID string) (string, error) {
+func (service *fakePostgresMCPService) ResolveUserID(context.Context, string) (string, error) {
+	return "resolved-user-id", nil
+}
+
+func (service *fakePostgresMCPService) ResolveConnectionForUser(
+	_ context.Context,
+	userID string,
+) (string, error) {
 	service.resolvedUserID = userID
 	return service.resolvedURL, nil
 }
+
+type fakeMCPAccessService struct{}
+
+func (fakeMCPAccessService) Get(context.Context, string) (mcpaccessdomain.Configuration, error) {
+	return mcpaccessdomain.Configuration{TokenConfigured: true}, nil
+}
+
+func (fakeMCPAccessService) RotateToken(context.Context, string) (string, error) {
+	return "test-token", nil
+}
+
+func (fakeMCPAccessService) ResolveUserID(context.Context, string) (string, error) {
+	return "sheets-only-user", nil
+}
+
+func (fakeMCPAccessService) Delete(context.Context, string) error { return nil }
+
+type fakeGoogleSheetsService struct{}
+
+func (fakeGoogleSheetsService) Enabled() bool { return true }
+
+func (fakeGoogleSheetsService) Get(context.Context, string) (sheetsdomain.Configuration, error) {
+	return sheetsdomain.Configuration{
+		Configured: true, Connected: true, ServiceAccountEmail: "sheets@example.iam.gserviceaccount.com",
+		SpreadsheetID: "selected-sheet", SpreadsheetName: "Test sheet",
+	}, nil
+}
+
+func (fakeGoogleSheetsService) Connect(
+	context.Context, string, []byte,
+) (sheetsdomain.Configuration, error) {
+	return sheetsdomain.Configuration{
+		Configured: true, ServiceAccountEmail: "sheets@example.iam.gserviceaccount.com",
+	}, nil
+}
+
+func (fakeGoogleSheetsService) ListSpreadsheets(
+	context.Context, string, string,
+) (sheetsdomain.SpreadsheetPage, error) {
+	return sheetsdomain.SpreadsheetPage{}, nil
+}
+
+func (fakeGoogleSheetsService) SelectSpreadsheet(
+	context.Context, string, string,
+) (sheetsdomain.Configuration, error) {
+	return sheetsdomain.Configuration{}, nil
+}
+
+func (fakeGoogleSheetsService) ResolveConnection(context.Context, string) (sheetsdomain.MCPConfiguration, error) {
+	return sheetsdomain.MCPConfiguration{
+		AccessToken: "short-lived-google-access-token", SpreadsheetID: "selected-sheet",
+	}, nil
+}
+
+func (fakeGoogleSheetsService) Delete(context.Context, string) error { return nil }
+
+var _ appsheets.Service = fakeGoogleSheetsService{}
+var _ appmcpaccess.Service = fakeMCPAccessService{}
 
 func TestSavePostgresMCPConnectionDoesNotReturnDatabaseURL(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -118,7 +187,7 @@ func TestGetPostgresMCPSettingsDoesNotExposeServerURL(t *testing.T) {
 func TestPostgresMCPResolverRequiresInternalAndUserTokens(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	service := &fakePostgresMCPService{resolvedURL: "postgres://reader:password@db.example.com/app"}
-	handler := NewPostgresMCPResolverHandler(service, strings.Repeat("r", 32), slog.Default())
+	handler := NewPostgresMCPResolverHandler(service, nil, nil, strings.Repeat("r", 32), slog.Default())
 	router := gin.New()
 	router.POST("/resolve", handler.Resolve)
 
@@ -156,5 +225,35 @@ func TestPostgresMCPResolverRequiresInternalAndUserTokens(t *testing.T) {
 	}
 	if service.resolvedUserID != "internal-user-id" {
 		t.Fatalf("resolved user ID = %q, want internal-user-id", service.resolvedUserID)
+	}
+}
+
+func TestMCPResolverSupportsGoogleSheetsOnlyBearerToken(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := NewPostgresMCPResolverHandler(
+		&fakePostgresMCPService{},
+		fakeMCPAccessService{},
+		fakeGoogleSheetsService{},
+		strings.Repeat("r", 32),
+		slog.Default(),
+	)
+	router := gin.New()
+	router.POST("/resolve", handler.Resolve)
+	request := httptest.NewRequest(http.MethodPost, "/resolve", nil)
+	request.Header.Set(resolverKeyHeader, strings.Repeat("r", 32))
+	request.Header.Set("Authorization", "Bearer external-mcp-token")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d: %s", response.Code, http.StatusOK, response.Body.String())
+	}
+	if !strings.Contains(response.Body.String(), `"googleAccessToken":"short-lived-google-access-token"`) {
+		t.Fatalf("resolver did not include the connected Sheets token: %s", response.Body.String())
+	}
+	if !strings.Contains(response.Body.String(), `"googleSpreadsheetId":"selected-sheet"`) {
+		t.Fatalf("resolver did not include the selected spreadsheet ID: %s", response.Body.String())
+	}
+	if strings.Contains(response.Body.String(), "databaseUrl") {
+		t.Fatalf("resolver included a PostgreSQL connection for a Sheets-only user: %s", response.Body.String())
 	}
 }

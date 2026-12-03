@@ -43,6 +43,7 @@ func TestMigratePostgres(t *testing.T) {
 	for _, table := range []string{
 		"users", "sessions", "conversations", "messages",
 		"credit_periods", "credit_reservations", "credit_usage", "postgres_mcp_connections",
+		"google_sheets_service_accounts", "mcp_access_tokens",
 	} {
 		var exists bool
 		err := database.QueryRowContext(ctx, `
@@ -99,6 +100,29 @@ func TestMigratePostgres(t *testing.T) {
 	if err != nil || sessionUser.ID != user.ID {
 		t.Fatalf("find user by session: user=%+v err=%v", sessionUser, err)
 	}
+	googleSheetsRepository := NewGoogleSheetsRepository(database)
+	googleKeyCiphertext := []byte("encrypted-service-account-key")
+	if err := googleSheetsRepository.SaveCredentials(
+		ctx, user.ID, googleKeyCiphertext, "sheets@example.iam.gserviceaccount.com",
+	); err != nil {
+		t.Fatalf("save Google Sheets service-account key: %v", err)
+	}
+	googleConfiguration, err := googleSheetsRepository.Get(ctx, user.ID)
+	if err != nil || !googleConfiguration.Configured || googleConfiguration.Connected ||
+		googleConfiguration.ServiceAccountEmail != "sheets@example.iam.gserviceaccount.com" {
+		t.Fatalf("load Google Sheets settings: configuration=%+v err=%v", googleConfiguration, err)
+	}
+	resolvedGoogleKey, err := googleSheetsRepository.ResolveCredentials(ctx, user.ID)
+	if err != nil || string(resolvedGoogleKey) != string(googleKeyCiphertext) {
+		t.Fatalf("resolve Google service-account key: ciphertext=%q err=%v", resolvedGoogleKey, err)
+	}
+	if err := googleSheetsRepository.SaveSpreadsheet(ctx, user.ID, "sheet-id", "Test sheet"); err != nil {
+		t.Fatalf("save selected Google spreadsheet: %v", err)
+	}
+	googleConfiguration, err = googleSheetsRepository.Get(ctx, user.ID)
+	if err != nil || !googleConfiguration.Connected || googleConfiguration.SpreadsheetID != "sheet-id" {
+		t.Fatalf("load selected Google spreadsheet: configuration=%+v err=%v", googleConfiguration, err)
+	}
 	postgresMCPRepository := NewPostgresMCPRepository(database)
 	connectionCiphertext := []byte("encrypted-user-connection")
 	firstMCPTokenHash := testTokenHash(t)
@@ -125,6 +149,14 @@ func TestMigratePostgres(t *testing.T) {
 	}
 	if err := postgresMCPRepository.Delete(ctx, user.ID); err != nil {
 		t.Fatalf("delete PostgreSQL MCP connection: %v", err)
+	}
+	if err := googleSheetsRepository.Delete(ctx, user.ID); err != nil {
+		t.Fatalf("delete Google Sheets connection: %v", err)
+	}
+	googleConfiguration, err = googleSheetsRepository.Get(ctx, user.ID)
+	if err != nil || googleConfiguration.Configured {
+		t.Fatalf("Google Sheets settings after disconnect: configuration=%+v err=%v",
+			googleConfiguration, err)
 	}
 
 	duplicateUser := authdomain.User{

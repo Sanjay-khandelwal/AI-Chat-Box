@@ -24,6 +24,7 @@ type Service interface {
 	RotateToken(context.Context, string) (string, error)
 	Delete(context.Context, string) error
 	ResolveConnection(context.Context, string) (string, error)
+	ResolveUserID(context.Context, string) (string, error)
 	ResolveConnectionForUser(context.Context, string) (string, error)
 }
 
@@ -134,6 +135,23 @@ func (service *service) ResolveConnection(ctx context.Context, token string) (st
 		return "", fmt.Errorf("decrypt PostgreSQL MCP connection: %w", err)
 	}
 	return string(plaintext), nil
+}
+
+func (service *service) ResolveUserID(ctx context.Context, token string) (string, error) {
+	if !validToken(token) {
+		return "", domain.ErrInvalidToken
+	}
+	resolver, ok := service.repository.(interface {
+		ResolveUserID(context.Context, string) (string, error)
+	})
+	if !ok {
+		return "", domain.ErrUnavailable
+	}
+	userID, err := resolver.ResolveUserID(ctx, hashToken(token))
+	if err != nil {
+		return "", fmt.Errorf("resolve PostgreSQL MCP token owner: %w", err)
+	}
+	return userID, nil
 }
 
 func (service *service) ResolveConnectionForUser(ctx context.Context, userID string) (string, error) {

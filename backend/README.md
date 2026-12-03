@@ -66,31 +66,52 @@ The PostgreSQL integration test runs when `TEST_DATABASE_URL` points to a
 disposable PostgreSQL database. It checks migration idempotency and persisted
 auth and conversation operations.
 
-### User PostgreSQL MCP connections
+### Unified MCP connections: PostgreSQL and Google Sheets
 
 Users can save their own PostgreSQL connection from account settings. The
 backend verifies the connection and stores the URL encrypted in the
-`postgres_mcp_connections` table. It never returns a saved URL. Each user gets
-a bearer token for MCP access; only its hash is stored, and the token is shown
-once when created or rotated.
+`postgres_mcp_connections` table. It never returns a saved URL. PostgreSQL
+tools remain read-only.
 
-In `backend/.env`, set `POSTGRES_MCP_ENCRYPTION_KEY` to the output of
-`openssl rand -base64 32`, `POSTGRES_MCP_RESOLVER_KEY` to the output of
-`openssl rand -hex 32`, and `POSTGRES_MCP_SERVER_URL` to the public MCP URL
-shown to users, including its `/mcp` path. The endpoint must be reachable by
-both the backend and external MCP clients. The encryption key must remain
-stable; changing it requires re-encrypting all saved connection URLs.
+Each user connects Google Sheets from **MCP connections** by uploading their
+Google Cloud service-account JSON key, then selecting a spreadsheet available
+to that service account. The backend encrypts the key with
+`MCP_ENCRYPTION_KEY`; it never returns the key after upload. A spreadsheet must
+be shared with the service account's `client_email`. Sheets tools read A1 ranges
+and can update or append literal values; formulas are not evaluated. Each
+request is capped at 10,000 cells. In AI chat, writes are not executed until
+the user reviews the exact operation and replies `CONFIRM` in a separate
+message.
 
-Configure the `postgres-mcp` service with `MCP_RESOLVER_URL` pointing to
-`https://<backend-host>/internal/postgres-mcp/resolve` and set
-`MCP_RESOLVER_KEY` to the exact same value as
-`POSTGRES_MCP_RESOLVER_KEY`. Gemini chat discovers the MCP tools for a
-connected account and calls them through the same Streamable HTTP service.
-The backend supplies the authenticated user ID over the private
-resolver-key-authenticated route; it does not store or reuse the user's
-one-time MCP bearer token. External MCP clients use that per-user bearer token.
-The HTTP service does not use a global user `DATABASE_URL`. Keep the resolver
-endpoint private to the MCP service, use HTTPS for service-to-service traffic
-outside loopback development, and restrict outbound connections to approved
-PostgreSQL destinations. Block cloud metadata and internal infrastructure
-endpoints because users choose their database hosts.
+Set `MCP_ENCRYPTION_KEY` to the output of `openssl rand -base64 32`; keep it
+stable because saved database URLs and uploaded Sheets keys use it. Set
+`MCP_RESOLVER_KEY` to the output of `openssl rand -hex 32`, and set
+`MCP_SERVER_URL` to the MCP service URL including `/mcp`. The MCP server uses
+the same resolver key and a private backend URL such as
+`https://<backend-host>/internal/mcp/resolve`. The old
+`POSTGRES_MCP_ENCRYPTION_KEY`, `POSTGRES_MCP_RESOLVER_KEY`, and
+`POSTGRES_MCP_SERVER_URL` names remain supported for existing deployments.
+
+For each service account, enable both the Google Sheets API and Google Drive
+API in its Cloud project. The app uses Drive's metadata-only scope to list
+spreadsheets shared with the account and the Sheets scope to read and write
+values. Upload the downloaded JSON key through the authenticated settings page;
+the key is encrypted before it is stored. Never commit or share the JSON key.
+Each user selects one spreadsheet from the picker after sharing it with the
+service account's `client_email`. Google tools are restricted to that selected
+spreadsheet.
+
+Use **MCP client access** in account settings to create a server bearer token
+for either or both connected providers. The raw token is shown only once; the
+backend stores only its hash in `mcp_access_tokens`. Rotating or revoking this
+token affects external MCP clients but does not disconnect the providers.
+Legacy PostgreSQL connection tokens remain accepted for compatibility.
+
+Gemini discovers the tools available for the authenticated user's connected
+providers. The internal resolver returns only that user's configured
+credentials and is authenticated by the private resolver key. External MCP
+clients use the MCP client access token as a bearer token. Do not expose the
+resolver endpoint publicly. Use HTTPS between services outside loopback
+development, and restrict outbound connections to approved PostgreSQL
+destinations; block cloud metadata and internal infrastructure endpoints
+because database hosts are user-provided.

@@ -76,6 +76,59 @@ func TestHTTPToolProviderListsAndCallsToolsForUser(t *testing.T) {
 	}
 }
 
+func TestHTTPToolProviderCachesToolsPerUser(t *testing.T) {
+	listRequests := make(map[string]int)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		userID := request.Header.Get(resolverUserIDHeader)
+		var rpc map[string]any
+		if err := json.NewDecoder(request.Body).Decode(&rpc); err != nil {
+			t.Errorf("decode request: %v", err)
+			return
+		}
+		switch rpc["method"] {
+		case "notifications/initialized":
+			writer.WriteHeader(http.StatusAccepted)
+		case "initialize":
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprint(writer, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+		case "tools/list":
+			listRequests[userID]++
+			name := strings.ReplaceAll(userID, "-", "_") + "_tool"
+			writer.Header().Set("Content-Type", "text/event-stream")
+			_, _ = fmt.Fprintf(writer,
+				"event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":%q,\"description\":\"user tool\",\"inputSchema\":{\"type\":\"object\"}}]}}\n\n",
+				name,
+			)
+		default:
+			t.Errorf("unexpected MCP method %v", rpc["method"])
+		}
+	}))
+	defer server.Close()
+
+	provider, err := NewHTTPToolProvider(server.URL, strings.Repeat("k", 32), time.Second)
+	if err != nil {
+		t.Fatalf("NewHTTPToolProvider() error = %v", err)
+	}
+	firstUserTools, err := provider.ListTools(context.Background(), "user-a")
+	if err != nil {
+		t.Fatalf("ListTools(user-a) error = %v", err)
+	}
+	secondUserTools, err := provider.ListTools(context.Background(), "user-b")
+	if err != nil {
+		t.Fatalf("ListTools(user-b) error = %v", err)
+	}
+	cachedFirstUserTools, err := provider.ListTools(context.Background(), "user-a")
+	if err != nil {
+		t.Fatalf("second ListTools(user-a) error = %v", err)
+	}
+	if firstUserTools[0].Name != "user_a_tool" || secondUserTools[0].Name != "user_b_tool" {
+		t.Fatalf("user tool lists = %q and %q", firstUserTools[0].Name, secondUserTools[0].Name)
+	}
+	if cachedFirstUserTools[0].Name != "user_a_tool" || listRequests["user-a"] != 1 || listRequests["user-b"] != 1 {
+		t.Fatalf("cached list = %q, server list requests = %#v", cachedFirstUserTools[0].Name, listRequests)
+	}
+}
+
 func TestNewHTTPToolProviderRejectsInsecureRemoteURL(t *testing.T) {
 	_, err := NewHTTPToolProvider("http://mcp.example.com/mcp", strings.Repeat("k", 32), time.Second)
 	if err == nil {

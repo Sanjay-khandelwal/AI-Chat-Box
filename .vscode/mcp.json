@@ -8,12 +8,13 @@
     }
   ],
   "servers": {
-    "postgres-mcp": {
+    "ai-chat-box-mcp": {
       "type": "stdio",
       "command": "go",
       "args": ["run", "./cmd/server"],
-      "cwd": "${workspaceFolder}/postgres-mcp",
+      "cwd": "${workspaceFolder}/mcp-server",
       "env": {
+        "MCP_TRANSPORT": "stdio",
         "DATABASE_URL": "${input:postgresDatabaseUrl}"
       }
     }

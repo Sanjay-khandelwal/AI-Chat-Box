@@ -10,14 +10,14 @@ import (
 )
 
 type Config struct {
-	LLMConfig                LLMConfig
-	ServerPort               int
-	CORSAllowedOrigins       []string
-	AuthCookieSecure         bool
-	DatabaseURL              string
-	PostgresMCPEncryptionKey []byte
-	PostgresMCPResolverKey   string
-	PostgresMCPServerURL     string
+	LLMConfig          LLMConfig
+	ServerPort         int
+	CORSAllowedOrigins []string
+	AuthCookieSecure   bool
+	DatabaseURL        string
+	MCPEncryptionKey   []byte
+	MCPResolverKey     string
+	MCPServerURL       string
 }
 
 var (
@@ -54,21 +54,20 @@ func load() (Config, error) {
 		return Config{}, fmt.Errorf("DATABASE_URL is required")
 	}
 
-	encryptionKey, err := loadPostgresMCPEncryptionKey()
+	encryptionKey, err := loadMCPEncryptionKey()
 	if err != nil {
 		return Config{}, err
 	}
-	resolverKey := strings.TrimSpace(os.Getenv("POSTGRES_MCP_RESOLVER_KEY"))
+	resolverKey := firstConfiguredValue("MCP_RESOLVER_KEY", "POSTGRES_MCP_RESOLVER_KEY")
 	if resolverKey != "" && len(resolverKey) < 32 {
-		return Config{}, fmt.Errorf("POSTGRES_MCP_RESOLVER_KEY must contain at least 32 characters")
+		return Config{}, fmt.Errorf("MCP_RESOLVER_KEY must contain at least 32 characters")
 	}
-	mcpServerURL := strings.TrimSpace(os.Getenv("POSTGRES_MCP_SERVER_URL"))
+	mcpServerURL := firstConfiguredValue("MCP_SERVER_URL", "POSTGRES_MCP_SERVER_URL")
 	if len(encryptionKey) > 0 || resolverKey != "" || mcpServerURL != "" {
 		if len(encryptionKey) != 32 || resolverKey == "" || mcpServerURL == "" {
-			return Config{}, fmt.Errorf("configure POSTGRES_MCP_ENCRYPTION_KEY, POSTGRES_MCP_RESOLVER_KEY, and POSTGRES_MCP_SERVER_URL together")
+			return Config{}, fmt.Errorf("configure MCP_ENCRYPTION_KEY, MCP_RESOLVER_KEY, and MCP_SERVER_URL together")
 		}
 	}
-
 	port := 8080
 	if value := os.Getenv("SERVER_PORT"); value != "" {
 		parsedPort, err := strconv.Atoi(value)
@@ -88,25 +87,34 @@ func load() (Config, error) {
 	}
 
 	return Config{
-		LLMConfig:                llmConfig,
-		ServerPort:               port,
-		CORSAllowedOrigins:       corsAllowedOrigins,
-		AuthCookieSecure:         authCookieSecure,
-		DatabaseURL:              databaseURL,
-		PostgresMCPEncryptionKey: encryptionKey,
-		PostgresMCPResolverKey:   resolverKey,
-		PostgresMCPServerURL:     mcpServerURL,
+		LLMConfig:          llmConfig,
+		ServerPort:         port,
+		CORSAllowedOrigins: corsAllowedOrigins,
+		AuthCookieSecure:   authCookieSecure,
+		DatabaseURL:        databaseURL,
+		MCPEncryptionKey:   encryptionKey,
+		MCPResolverKey:     resolverKey,
+		MCPServerURL:       mcpServerURL,
 	}, nil
 }
 
-func loadPostgresMCPEncryptionKey() ([]byte, error) {
-	value := strings.TrimSpace(os.Getenv("POSTGRES_MCP_ENCRYPTION_KEY"))
+func loadMCPEncryptionKey() ([]byte, error) {
+	value := firstConfiguredValue("MCP_ENCRYPTION_KEY", "POSTGRES_MCP_ENCRYPTION_KEY")
 	if value == "" {
 		return nil, nil
 	}
 	key, err := base64.StdEncoding.DecodeString(value)
 	if err != nil || len(key) != 32 {
-		return nil, fmt.Errorf("POSTGRES_MCP_ENCRYPTION_KEY must be a base64-encoded 32-byte key")
+		return nil, fmt.Errorf("MCP_ENCRYPTION_KEY must be a base64-encoded 32-byte key")
 	}
 	return key, nil
+}
+
+func firstConfiguredValue(names ...string) string {
+	for _, name := range names {
+		if value := strings.TrimSpace(os.Getenv(name)); value != "" {
+			return value
+		}
+	}
+	return ""
 }

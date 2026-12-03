@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestLoadPostgresMCPEncryptionKey(t *testing.T) {
+func TestLoadMCPEncryptionKey(t *testing.T) {
 	tests := []struct {
 		name    string
 		value   string
@@ -20,10 +20,11 @@ func TestLoadPostgresMCPEncryptionKey(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("MCP_ENCRYPTION_KEY", "")
 			t.Setenv("POSTGRES_MCP_ENCRYPTION_KEY", test.value)
-			key, err := loadPostgresMCPEncryptionKey()
+			key, err := loadMCPEncryptionKey()
 			if (err != nil) != test.wantErr {
-				t.Fatalf("loadPostgresMCPEncryptionKey() error = %v, wantErr %t", err, test.wantErr)
+				t.Fatalf("loadMCPEncryptionKey() error = %v, wantErr %t", err, test.wantErr)
 			}
 			if test.wantNil && key != nil {
 				t.Fatal("expected an unset key")
@@ -32,5 +33,18 @@ func TestLoadPostgresMCPEncryptionKey(t *testing.T) {
 				t.Fatalf("key length = %d, want 32", len(key))
 			}
 		})
+	}
+}
+
+func TestLoadMCPEncryptionKeyUsesNewEnvironmentName(t *testing.T) {
+	value := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	t.Setenv("POSTGRES_MCP_ENCRYPTION_KEY", "")
+	t.Setenv("MCP_ENCRYPTION_KEY", value)
+	key, err := loadMCPEncryptionKey()
+	if err != nil {
+		t.Fatalf("loadMCPEncryptionKey() error = %v", err)
+	}
+	if len(key) != 32 {
+		t.Fatalf("key length = %d, want 32", len(key))
 	}
 }

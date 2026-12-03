@@ -6,12 +6,14 @@ import (
 )
 
 type Prompt struct {
-	SystemInstruction string
-	Text              string
-	Sources           []Source
-	History           []Message
-	PostgresMCPUserID string
-	EnsureUsageBudget func(context.Context, int64, int64) error
+	SystemInstruction     string
+	Text                  string
+	Sources               []Source
+	History               []Message
+	MCPUserID             string
+	MCPWriteConfirmedTool string
+	MCPWriteConfirmedArgs json.RawMessage
+	EnsureUsageBudget     func(context.Context, int64, int64) error
 }
 
 type Response struct {

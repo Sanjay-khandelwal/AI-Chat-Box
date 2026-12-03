@@ -37,6 +37,7 @@ func (client *GeminiClient) Respond(ctx context.Context, prompt llm.Prompt) (llm
 	}
 	var inputTokens, outputTokens int64
 	totalToolCalls := 0
+	executedGoogleSheetsWrites := 0
 
 	for round := 0; ; round++ {
 		result, err := client.generateContent(ctx, prompt, contents, tools)
@@ -65,10 +66,10 @@ func (client *GeminiClient) Respond(ctx context.Context, prompt llm.Prompt) (llm
 			}, nil
 		}
 		if round >= maxGeminiToolRounds {
-			return responseWithUsage(inputTokens, outputTokens), errors.New("Gemini exceeded the PostgreSQL MCP tool-call limit")
+			return responseWithUsage(inputTokens, outputTokens), errors.New("Gemini exceeded the MCP tool-call limit")
 		}
 		if totalToolCalls+len(calls) > maxGeminiToolCalls {
-			return responseWithUsage(inputTokens, outputTokens), errors.New("Gemini exceeded the PostgreSQL MCP tool-call limit")
+			return responseWithUsage(inputTokens, outputTokens), errors.New("Gemini exceeded the MCP tool-call limit")
 		}
 
 		contents = append(contents, modelContent)
@@ -76,23 +77,40 @@ func (client *GeminiClient) Respond(ctx context.Context, prompt llm.Prompt) (llm
 		for _, call := range calls {
 			totalToolCalls++
 			if totalToolCalls > maxGeminiToolCalls {
-				return responseWithUsage(inputTokens, outputTokens), errors.New("Gemini exceeded the PostgreSQL MCP tool-call limit")
+				return responseWithUsage(inputTokens, outputTokens), errors.New("Gemini exceeded the MCP tool-call limit")
 			}
 			if _, allowed := allowedTools[call.Name]; !allowed {
 				return responseWithUsage(inputTokens, outputTokens), fmt.Errorf("Gemini requested an unlisted MCP tool %q", call.Name)
 			}
+			if isGoogleSheetsWriteTool(call.Name) {
+				if executedGoogleSheetsWrites > 0 ||
+					!googleSheetsWriteApproved(prompt, call.Name, call.Args) {
+					message, err := googleSheetsConfirmationMessage(call.Name, call.Args)
+					if err != nil {
+						return responseWithUsage(inputTokens, outputTokens), err
+					}
+					return llm.Response{
+						Text: message,
+						Usage: llm.TokenUsage{
+							InputTokens:  inputTokens,
+							OutputTokens: outputTokens,
+						},
+					}, nil
+				}
+				executedGoogleSheetsWrites++
+			}
 			toolResult, err := client.toolProvider.CallTool(
 				ctx,
-				prompt.PostgresMCPUserID,
+				prompt.MCPUserID,
 				call.Name,
 				call.Args,
 			)
 			if err != nil {
-				return responseWithUsage(inputTokens, outputTokens), fmt.Errorf("execute PostgreSQL MCP tool %q: %w", call.Name, err)
+				return responseWithUsage(inputTokens, outputTokens), fmt.Errorf("execute MCP tool %q: %w", call.Name, err)
 			}
 			response, err := functionResponsePayload(toolResult)
 			if err != nil {
-				return responseWithUsage(inputTokens, outputTokens), fmt.Errorf("encode PostgreSQL MCP tool response: %w", err)
+				return responseWithUsage(inputTokens, outputTokens), fmt.Errorf("encode MCP tool response: %w", err)
 			}
 			toolResponses = append(toolResponses, geminiPart{
 				FunctionResponse: &geminiFunctionResponse{
@@ -126,7 +144,7 @@ func (client *GeminiClient) Stream(
 	if onChunk == nil {
 		return llm.Response{}, errors.New("Gemini stream callback is required")
 	}
-	if prompt.PostgresMCPUserID != "" && client.toolProvider != nil {
+	if prompt.MCPUserID != "" && client.toolProvider != nil {
 		result, err := client.Respond(ctx, prompt)
 		if err != nil {
 			return llm.Response{}, err
@@ -329,26 +347,26 @@ func (client *GeminiClient) generateContent(
 }
 
 func (client *GeminiClient) toolsForPrompt(ctx context.Context, prompt llm.Prompt) ([]llm.Tool, error) {
-	if prompt.PostgresMCPUserID == "" || client.toolProvider == nil {
+	if prompt.MCPUserID == "" || client.toolProvider == nil {
 		return nil, nil
 	}
-	tools, err := client.toolProvider.ListTools(ctx, prompt.PostgresMCPUserID)
+	tools, err := client.toolProvider.ListTools(ctx, prompt.MCPUserID)
 	if err != nil {
-		return nil, fmt.Errorf("load PostgreSQL MCP tools: %w", err)
+		return nil, fmt.Errorf("load MCP tools: %w", err)
 	}
 	seen := make(map[string]struct{}, len(tools))
 	for index := range tools {
 		tool := &tools[index]
 		if strings.TrimSpace(tool.Name) == "" || len(tool.InputSchema) == 0 || !json.Valid(tool.InputSchema) {
-			return nil, errors.New("PostgreSQL MCP returned a tool with an invalid schema")
+			return nil, errors.New("MCP server returned a tool with an invalid schema")
 		}
 		if _, exists := seen[tool.Name]; exists {
-			return nil, fmt.Errorf("PostgreSQL MCP returned duplicate tool %q", tool.Name)
+			return nil, fmt.Errorf("MCP server returned duplicate tool %q", tool.Name)
 		}
 		seen[tool.Name] = struct{}{}
 		schema, err := normalizeGeminiSchema(tool.InputSchema)
 		if err != nil {
-			return nil, fmt.Errorf("normalize PostgreSQL MCP tool %q schema for Gemini: %w", tool.Name, err)
+			return nil, fmt.Errorf("normalize MCP tool %q schema for Gemini: %w", tool.Name, err)
 		}
 		tool.InputSchema = schema
 	}
@@ -420,7 +438,7 @@ func functionCalls(content geminiContent) []geminiFunctionCall {
 
 func functionResponsePayload(result llm.ToolResult) (json.RawMessage, error) {
 	if len(result.Response) == 0 || !json.Valid(result.Response) {
-		return nil, errors.New("PostgreSQL MCP returned an invalid tool response")
+		return nil, errors.New("MCP server returned an invalid tool response")
 	}
 	var response map[string]json.RawMessage
 	if err := json.Unmarshal(result.Response, &response); err != nil || response == nil {
@@ -431,7 +449,7 @@ func functionResponsePayload(result llm.ToolResult) (json.RawMessage, error) {
 	}
 	encoded, err := json.Marshal(response)
 	if err != nil {
-		return nil, fmt.Errorf("encode PostgreSQL MCP function response: %w", err)
+		return nil, fmt.Errorf("encode MCP function response: %w", err)
 	}
 	return encoded, nil
 }
@@ -568,4 +586,48 @@ func generatedText(result geminiResponse) string {
 		}
 	}
 	return reply.String()
+}
+
+func isGoogleSheetsWriteTool(name string) bool {
+	return name == "append_sheet_rows" || name == "update_sheet_cells"
+}
+
+func googleSheetsWriteApproved(prompt llm.Prompt, tool string, arguments json.RawMessage) bool {
+	if prompt.MCPWriteConfirmedTool != tool || len(prompt.MCPWriteConfirmedArgs) == 0 {
+		return false
+	}
+	requested, err := canonicalJSON(arguments)
+	if err != nil {
+		return false
+	}
+	confirmed, err := canonicalJSON(prompt.MCPWriteConfirmedArgs)
+	return err == nil && bytes.Equal(requested, confirmed)
+}
+
+func googleSheetsConfirmationMessage(tool string, arguments json.RawMessage) (string, error) {
+	if !isGoogleSheetsWriteTool(tool) || len(arguments) == 0 || !json.Valid(arguments) {
+		return "", errors.New("Gemini requested an invalid Google Sheets write operation")
+	}
+	payload, err := json.Marshal(struct {
+		Tool      string          `json:"tool"`
+		Arguments json.RawMessage `json:"arguments"`
+	}{Tool: tool, Arguments: arguments})
+	if err != nil {
+		return "", fmt.Errorf("encode Google Sheets confirmation request: %w", err)
+	}
+	return "I have not changed the spreadsheet. Review this exact operation and reply exactly CONFIRM to apply it.\n" +
+		"Pending Google Sheets change: " + string(payload) + "\n", nil
+}
+
+func canonicalJSON(value json.RawMessage) ([]byte, error) {
+	if len(value) == 0 || !json.Valid(value) {
+		return nil, errors.New("invalid JSON value")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(value))
+	decoder.UseNumber()
+	var decoded any
+	if err := decoder.Decode(&decoded); err != nil {
+		return nil, err
+	}
+	return json.Marshal(decoded)
 }

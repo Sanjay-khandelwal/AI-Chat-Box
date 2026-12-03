@@ -10,15 +10,21 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	appsheets "ai-chat-box/internal/application/googlesheets"
+	appmcpaccess "ai-chat-box/internal/application/mcpaccess"
 	appmcp "ai-chat-box/internal/application/postgresmcp"
+	sheetsdomain "ai-chat-box/internal/domain/googlesheets"
+	mcpaccessdomain "ai-chat-box/internal/domain/mcpaccess"
 	domain "ai-chat-box/internal/domain/postgresmcp"
 	"ai-chat-box/internal/transport/httpapi/middleware"
 )
 
 const (
 	maxPostgresMCPSettingsBodyBytes = 8 << 10
-	resolverKeyHeader               = "X-Postgres-MCP-Resolver-Key"
-	resolverUserIDHeader            = "X-Postgres-MCP-User-ID"
+	resolverKeyHeader               = "X-MCP-Resolver-Key"
+	resolverUserIDHeader            = "X-MCP-User-ID"
+	legacyResolverKeyHeader         = "X-Postgres-MCP-Resolver-Key"
+	legacyResolverUserIDHeader      = "X-Postgres-MCP-User-ID"
 )
 
 type PostgresMCPSettingsHandler struct {
@@ -28,9 +34,11 @@ type PostgresMCPSettingsHandler struct {
 }
 
 type PostgresMCPResolverHandler struct {
-	service     appmcp.Service
-	resolverKey string
-	logger      *slog.Logger
+	service      appmcp.Service
+	mcpAccess    appmcpaccess.Service
+	googleSheets appsheets.Service
+	resolverKey  string
+	logger       *slog.Logger
 }
 
 type savePostgresMCPConnectionRequest struct {
@@ -45,7 +53,9 @@ type postgresMCPSettingsResponse struct {
 }
 
 type postgresMCPResolveResponse struct {
-	DatabaseURL string `json:"databaseUrl"`
+	DatabaseURL         string `json:"databaseUrl,omitempty"`
+	GoogleAccessToken   string `json:"googleAccessToken,omitempty"`
+	GoogleSpreadsheetID string `json:"googleSpreadsheetId,omitempty"`
 }
 
 func NewPostgresMCPSettingsHandler(
@@ -61,13 +71,18 @@ func NewPostgresMCPSettingsHandler(
 
 func NewPostgresMCPResolverHandler(
 	service appmcp.Service,
+	mcpAccess appmcpaccess.Service,
+	googleSheets appsheets.Service,
 	resolverKey string,
 	logger *slog.Logger,
 ) *PostgresMCPResolverHandler {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &PostgresMCPResolverHandler{service: service, resolverKey: resolverKey, logger: logger}
+	return &PostgresMCPResolverHandler{
+		service: service, mcpAccess: mcpAccess, googleSheets: googleSheets,
+		resolverKey: resolverKey, logger: logger,
+	}
 }
 
 func (handler *PostgresMCPSettingsHandler) Get(c *gin.Context) {
@@ -158,41 +173,108 @@ func (handler *PostgresMCPSettingsHandler) Delete(c *gin.Context) {
 
 func (handler *PostgresMCPResolverHandler) Resolve(c *gin.Context) {
 	if handler.resolverKey == "" || !validResolverKey(
-		c.GetHeader(resolverKeyHeader),
+		firstNonEmptyHeader(c, resolverKeyHeader, legacyResolverKeyHeader),
 		handler.resolverKey,
 	) {
 		writeError(c, http.StatusUnauthorized, "resolver authentication required")
 		return
 	}
 	token, ok := bearerToken(c.GetHeader("Authorization"))
+	var userID string
 	var connectionURL string
-	var err error
 	if ok {
-		connectionURL, err = handler.service.ResolveConnection(c.Request.Context(), token)
+		var accessErr error
+		if handler.mcpAccess != nil {
+			userID, accessErr = handler.mcpAccess.ResolveUserID(c.Request.Context(), token)
+		}
+		if accessErr == nil && userID != "" {
+			connectionURL = handler.resolvePostgresConnection(c, userID)
+			if c.IsAborted() {
+				return
+			}
+		} else {
+			if handler.mcpAccess != nil && accessErr != nil &&
+				!errors.Is(accessErr, mcpaccessdomain.ErrInvalidToken) {
+				handler.writeResolveError(c, accessErr)
+				return
+			}
+			var err error
+			connectionURL, err = handler.service.ResolveConnection(c.Request.Context(), token)
+			if err == nil {
+				userID, err = handler.service.ResolveUserID(c.Request.Context(), token)
+			}
+			if err != nil {
+				handler.writeResolveError(c, err)
+				return
+			}
+		}
 	} else {
-		userID := strings.TrimSpace(c.GetHeader(resolverUserIDHeader))
+		userID = firstNonEmptyHeader(c, resolverUserIDHeader, legacyResolverUserIDHeader)
 		if userID == "" {
 			writeError(c, http.StatusUnauthorized, "MCP bearer token or internal user ID required")
 			return
 		}
-		connectionURL, err = handler.service.ResolveConnectionForUser(c.Request.Context(), userID)
-	}
-	if err != nil {
-		switch {
-		case errors.Is(err, domain.ErrInvalidToken):
-			writeError(c, http.StatusUnauthorized, "invalid MCP bearer token")
-		case errors.Is(err, domain.ErrConnectionMissing):
-			writeError(c, http.StatusNotFound, "PostgreSQL connection is not configured")
-		case errors.Is(err, domain.ErrUnavailable):
-			writeError(c, http.StatusServiceUnavailable, "PostgreSQL MCP is not configured")
-		default:
-			handler.logger.Error("resolve PostgreSQL MCP connection", "error", err)
-			writeError(c, http.StatusInternalServerError, "could not resolve PostgreSQL connection")
+		connectionURL = handler.resolvePostgresConnection(c, userID)
+		if c.IsAborted() {
+			return
 		}
+	}
+	result := postgresMCPResolveResponse{DatabaseURL: connectionURL}
+	if handler.googleSheets != nil {
+		configuration, err := handler.googleSheets.ResolveConnection(c.Request.Context(), userID)
+		if err == nil {
+			result.GoogleAccessToken = configuration.AccessToken
+			result.GoogleSpreadsheetID = configuration.SpreadsheetID
+		} else if !errors.Is(err, sheetsdomain.ErrNotConnected) &&
+			!errors.Is(err, sheetsdomain.ErrSpreadsheetNotPicked) &&
+			!errors.Is(err, sheetsdomain.ErrUnavailable) {
+			handler.logger.Warn("resolve Google Sheets access token", "error", err)
+			if connectionURL == "" {
+				writeError(c, http.StatusBadGateway, "could not resolve Google Sheets connection")
+				return
+			}
+		}
+	}
+	if result.DatabaseURL == "" && (result.GoogleAccessToken == "" || result.GoogleSpreadsheetID == "") {
+		writeError(c, http.StatusNotFound, "no MCP service is connected")
 		return
 	}
 	c.Header("Cache-Control", "no-store")
-	c.JSON(http.StatusOK, postgresMCPResolveResponse{DatabaseURL: connectionURL})
+	c.JSON(http.StatusOK, result)
+}
+
+func (handler *PostgresMCPResolverHandler) resolvePostgresConnection(c *gin.Context, userID string) string {
+	connectionURL, err := handler.service.ResolveConnectionForUser(c.Request.Context(), userID)
+	if err == nil || errors.Is(err, domain.ErrConnectionMissing) || errors.Is(err, domain.ErrUnavailable) {
+		return connectionURL
+	}
+	handler.writeResolveError(c, err)
+	return ""
+}
+
+func (handler *PostgresMCPResolverHandler) writeResolveError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, mcpaccessdomain.ErrInvalidToken):
+		writeError(c, http.StatusUnauthorized, "invalid MCP bearer token")
+	case errors.Is(err, domain.ErrInvalidToken):
+		writeError(c, http.StatusUnauthorized, "invalid MCP bearer token")
+	case errors.Is(err, domain.ErrConnectionMissing):
+		writeError(c, http.StatusNotFound, "PostgreSQL connection is not configured")
+	case errors.Is(err, domain.ErrUnavailable):
+		writeError(c, http.StatusServiceUnavailable, "MCP connection resolution is not configured")
+	default:
+		handler.logger.Error("resolve MCP connection", "error", err)
+		writeError(c, http.StatusInternalServerError, "could not resolve MCP connection")
+	}
+}
+
+func firstNonEmptyHeader(c *gin.Context, names ...string) string {
+	for _, name := range names {
+		if value := strings.TrimSpace(c.GetHeader(name)); value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func (handler *PostgresMCPSettingsHandler) writeError(c *gin.Context, operation string, err error) {
