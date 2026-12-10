@@ -7,11 +7,16 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	executionconfig "ai-chat-box-code-execution/config"
 )
+
+type CodeExecutionConfig = executionconfig.CodeExecutionConfig
 
 type Config struct {
 	LLMConfig          LLMConfig
 	ImageConfig        ImageConfig
+	CodeExecution      CodeExecutionConfig
 	ServerPort         int
 	CORSAllowedOrigins []string
 	AuthCookieSecure   bool
@@ -36,7 +41,7 @@ func Load() (Config, error) {
 }
 
 func load() (Config, error) {
-	if err := loadEnvFile(); err != nil {
+	if err := executionconfig.LoadEnvFile(); err != nil {
 		return Config{}, err
 	}
 
@@ -45,6 +50,11 @@ func load() (Config, error) {
 		return Config{}, err
 	}
 	imageConfig := loadImageConfig()
+
+	codeExecutionConfig, err := executionconfig.LoadCodeExecution()
+	if err != nil {
+		return Config{}, err
+	}
 
 	corsAllowedOrigins, err := loadCORSAllowedOrigins()
 	if err != nil {
@@ -91,6 +101,7 @@ func load() (Config, error) {
 	return Config{
 		LLMConfig:          llmConfig,
 		ImageConfig:        imageConfig,
+		CodeExecution:      codeExecutionConfig,
 		ServerPort:         port,
 		CORSAllowedOrigins: corsAllowedOrigins,
 		AuthCookieSecure:   authCookieSecure,

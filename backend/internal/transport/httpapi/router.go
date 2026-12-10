@@ -21,6 +21,7 @@ func NewRouter(
 	googleSheetsHandler *GoogleSheetsHandler,
 	mcpAccessHandler *MCPAccessHandler,
 	imageHandler *ImageHandler,
+	codeExecutionHandler *CodeExecutionHandler,
 	allowedOrigins []string,
 	logger *slog.Logger,
 ) *gin.Engine {
@@ -48,6 +49,7 @@ func NewRouter(
 	authenticated.GET("/conversations/:conversationID", conversationHandler.Get)
 	authenticated.DELETE("/conversations/:conversationID", conversationHandler.Delete)
 	authenticated.POST("/conversations/:conversationID/messages/stream", conversationHandler.StreamMessage)
+	authenticated.POST("/executions", codeExecutionHandler.Execute)
 	authenticated.GET("/usage", usageHandler.Summary)
 	authenticated.GET("/settings/system-prompt", settingsHandler.GetSystemPrompt)
 	authenticated.PUT("/settings/system-prompt", settingsHandler.UpdateSystemPrompt)

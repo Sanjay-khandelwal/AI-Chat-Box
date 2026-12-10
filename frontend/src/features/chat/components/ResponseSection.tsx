@@ -1,6 +1,12 @@
-import { type ComponentProps } from 'react'
+import {
+  Children,
+  cloneElement,
+  isValidElement,
+  type ComponentProps,
+} from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { CodeBlock } from './CodeBlock'
 
 type MarkdownNode = {
   type: string
@@ -11,6 +17,27 @@ type MarkdownNode = {
 interface ResponseSectionProps {
   title: string | null
   content: string
+}
+
+interface MarkdownCodeProps extends ComponentProps<'code'> {
+  isBlock?: boolean
+}
+
+function MarkdownCode({ className, children, isBlock = false, ...props }: MarkdownCodeProps) {
+  if (!isBlock) {
+    return <code className={className} {...props}>{children}</code>
+  }
+  const language = className?.match(/language-([^\s]+)/)?.[1] ?? ''
+  const source = String(children).replace(/\n$/, '')
+  return <CodeBlock key={`${language}:${source}`} language={language} source={source} />
+}
+
+function MarkdownPre({ children }: ComponentProps<'pre'>) {
+  const child = Children.only(children)
+  if (isValidElement<MarkdownCodeProps>(child)) {
+    return cloneElement(child, { isBlock: true })
+  }
+  return <pre>{children}</pre>
 }
 
 function remarkLineBreaks() {
@@ -51,6 +78,8 @@ const markdownComponents = {
   img: ({ src, alt }: ComponentProps<'img'>) => (
     <img className="generated-image" src={src} alt={alt || 'Generated image'} />
   ),
+  code: MarkdownCode,
+  pre: MarkdownPre,
 }
 
 export function ResponseSection({ title, content }: ResponseSectionProps) {

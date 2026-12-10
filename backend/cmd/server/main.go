@@ -11,6 +11,7 @@ import (
 
 	applicationauth "ai-chat-box/internal/application/auth"
 	"ai-chat-box/internal/application/chat"
+	applicationcodeexecution "ai-chat-box/internal/application/codeexecution"
 	applicationconversation "ai-chat-box/internal/application/conversation"
 	applicationgooglesheets "ai-chat-box/internal/application/googlesheets"
 	applicationmcpaccess "ai-chat-box/internal/application/mcpaccess"
@@ -21,6 +22,7 @@ import (
 	"ai-chat-box/internal/config"
 	"ai-chat-box/internal/domain/llm"
 	infrastructurecloudflare "ai-chat-box/internal/infrastructure/cloudflare"
+	infrastructurecodeexecution "ai-chat-box/internal/infrastructure/codeexecution"
 	infrastructuredocument "ai-chat-box/internal/infrastructure/document"
 	"ai-chat-box/internal/infrastructure/gemini"
 	"ai-chat-box/internal/infrastructure/postgres"
@@ -165,6 +167,18 @@ func run() error {
 	)
 	mcpAccessHandler := httpapi.NewMCPAccessHandler(mcpAccessService, cfg.MCPServerURL, logger)
 	imageHandler := httpapi.NewImageHandler(imageGenerator)
+	codeExecutionService := applicationcodeexecution.NewService(
+		infrastructurecodeexecution.NewClient(cfg.CodeExecution),
+		cfg.CodeExecution.Execution.SupportedLanguages,
+		cfg.CodeExecution.Execution.MaxSourceBytes,
+		cfg.CodeExecution.Execution.Concurrency.MaxRunningJobs,
+		cfg.CodeExecution.Execution.Concurrency.MaxQueuedJobs,
+	)
+	codeExecutionHandler := httpapi.NewCodeExecutionHandler(
+		codeExecutionService,
+		cfg.CodeExecution.Execution.MaxSourceBytes,
+		logger,
+	)
 	handler := httpapi.NewRouter(
 		authHandler,
 		authService,
@@ -177,6 +191,7 @@ func run() error {
 		googleSheetsHandler,
 		mcpAccessHandler,
 		imageHandler,
+		codeExecutionHandler,
 		cfg.CORSAllowedOrigins,
 		logger,
 	)

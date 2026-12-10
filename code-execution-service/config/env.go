@@ -9,7 +9,7 @@ import (
 	"github.com/joho/godotenv"
 )
 
-func loadEnvFile() error {
+func LoadEnvFile() error {
 	workingDirectory, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("get working directory: %w", err)

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type { ChatReference } from '../model/chat'
 import { MessageReferences } from './MessageReferences'
 import { ResponseSection } from './ResponseSection'
@@ -17,11 +17,10 @@ export function AssistantMessage({
   uploadedFiles = [],
 }: AssistantMessageProps) {
   const sections = splitResponseSections(content)
-  const responseTextRef = useRef<HTMLDivElement>(null)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copying' | 'copied' | 'error'>('idle')
 
   async function handleCopyResponse() {
-    const responseText = responseTextRef.current?.innerText.trim()
+    const responseText = content.trim()
     if (!responseText) {
       setCopyStatus('error')
       return
@@ -62,7 +61,7 @@ export function AssistantMessage({
             {copyStatus === 'copied' ? 'Response copied to clipboard.' : ''}
           </span>
         </div>
-        <div className="assistant-sections" ref={responseTextRef}>
+        <div className="assistant-sections">
           {sections.map((section) => (
             <ResponseSection
               key={section.id}

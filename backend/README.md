@@ -66,6 +66,59 @@ The PostgreSQL integration test runs when `TEST_DATABASE_URL` points to a
 disposable PostgreSQL database. It checks migration idempotency and persisted
 auth and conversation operations.
 
+### Isolated code execution
+
+Code blocks run only after the user selects **Run code**. The authenticated Go
+API forwards source to the separate code-execution service, which runs it in a
+reused account/language Docker container with networking disabled and
+configured resource limits. The execution service never evaluates source in
+the chat server process.
+
+Generate a random token in PowerShell:
+
+```powershell
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$bytes = New-Object byte[] 32
+$rng.GetBytes($bytes)
+$token = [Convert]::ToBase64String($bytes)
+$rng.Dispose()
+$token
+```
+
+Copy the printed value to `CODE_EXECUTION_API_TOKEN` in both
+`backend/.env` and `code-execution-service/.env`. Create the latter from
+`code-execution-service/.env.example`. Each service loads its own environment
+file, so restart both processes after changing the token.
+Keep the execution service bound to a private interface; the default is
+`127.0.0.1:8090`. Requests are queued in memory and processed one at a time.
+Images are pulled at worker startup; an account/language container is created
+on that account's first run, reused only for that account, and removed when the
+worker shuts down. Its bounded `tmpfs` workspace persists for that account
+during the worker's lifetime and is not stored in PostgreSQL. With Docker
+Engine running, start the services in separate terminals. From the repository
+root, run one command in each terminal:
+
+```powershell
+Set-Location .\code-execution-service
+go run ./cmd/code-execution
+```
+
+If your terminal is already in `code-execution-service\cmd\code-execution`,
+run `go run .` so Go includes the other files in that command package.
+
+```powershell
+Set-Location .\backend
+go run ./cmd/server
+```
+
+The execution service is a standalone Go module in
+`code-execution-service/`; the `backend/` module contains only the chat API.
+The worker pulls the configured Python, Node.js, and Go images on startup when
+they are not already present. The execution settings, limits, and container
+hardening are read from `code-execution-service/code-execution.yaml`, shared by
+the worker and authenticated backend proxy.
+Execution output is temporary and is not stored in PostgreSQL.
+
 ### Image generation
 
 Chat image generation uses Cloudflare Workers AI, independently from Gemini

@@ -10,7 +10,8 @@ import (
 func TestRouterRegistersSystemPromptSettingsEndpoints(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := NewRouter(
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, []string{"http://localhost:5173"}, slog.Default(),
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		[]string{"http://localhost:5173"}, slog.Default(),
 	)
 
 	routes := make(map[string]bool)
@@ -32,6 +33,7 @@ func TestRouterRegistersSystemPromptSettingsEndpoints(t *testing.T) {
 		"GET /settings/mcp-access",
 		"POST /settings/mcp-access/token",
 		"DELETE /settings/mcp-access/token",
+		"POST /executions",
 		"POST /internal/mcp/resolve",
 		"POST /internal/postgres-mcp/resolve",
 	} {
