@@ -1475,6 +1475,65 @@ a {
   color: #f0f5f2;
 }
 
+.code-frame {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.code-frame-tabs {
+  display: flex;
+  min-height: 38px;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 10px;
+  border-bottom: 1px solid rgb(255 255 255 / 10%);
+  background: #151f1a;
+}
+
+.code-frame-tabs button {
+  min-width: 64px;
+  padding: 0 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #91a197;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.code-frame-tabs button:hover {
+  color: #d3ded7;
+}
+
+.code-frame-tabs button[aria-selected='true'] {
+  border-bottom-color: #5abb8e;
+  color: #e2ece5;
+}
+
+.code-block-workspace {
+  display: block;
+  min-width: 0;
+  background: #111a16;
+}
+
+.code-block-pane {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.code-block-pane[hidden] {
+  display: none;
+}
+
+.code-source-pane {
+  background: #19241f;
+}
+
+.code-output-pane {
+  background: #111a16;
+}
+
 .assistant-markdown .code-execution-block pre {
   margin: 0;
   border-radius: 0;
@@ -1531,7 +1590,10 @@ a {
 }
 
 .assistant-markdown .code-block-source {
-  max-height: 560px;
+  height: 360px;
+  min-height: 260px;
+  max-height: 56vh;
+  flex: 1;
   overflow: auto;
   padding: 14px;
   background: #19241f;
@@ -1549,7 +1611,10 @@ a {
 .code-editor {
   display: block;
   width: 100%;
-  min-height: 180px;
+  height: 360px;
+  min-height: 260px;
+  max-height: 56vh;
+  flex: 1;
   resize: vertical;
   padding: 14px;
   border: 0;
@@ -1560,6 +1625,7 @@ a {
   font-size: 12px;
   line-height: 1.55;
   tab-size: 2;
+  box-sizing: border-box;
 }
 
 .code-copy-error {
@@ -1609,18 +1675,14 @@ a {
   color: #f0cc8c;
 }
 
-.code-execution-result {
-  border-top: 1px solid rgb(255 255 255 / 10%);
-  background: #111a16;
-}
-
 .execution-result-heading {
   display: flex;
-  min-height: 42px;
-  align-items: center;
+  min-height: 44px;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   padding: 7px 12px;
+  border-bottom: 1px solid rgb(255 255 255 / 8%);
 }
 
 .execution-status {
@@ -1654,6 +1716,10 @@ a {
   color: #f0cc8c;
 }
 
+.execution-status-idle {
+  color: #82948a;
+}
+
 .execution-status-running::before {
   animation: execution-pulse 1s ease-in-out infinite;
 }
@@ -1667,7 +1733,8 @@ a {
 .execution-details {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  justify-content: flex-end;
+  gap: 6px 10px;
   margin: 0;
 }
 
@@ -1692,6 +1759,7 @@ a {
   gap: 3px;
   padding: 0 10px;
   border-bottom: 1px solid rgb(255 255 255 / 10%);
+  background: #151f1a;
 }
 
 .execution-result-tabs button {
@@ -1724,7 +1792,10 @@ a {
 }
 
 .assistant-markdown .execution-result-content {
-  max-height: 260px;
+  height: 360px;
+  min-height: 260px;
+  max-height: 56vh;
+  flex: 1;
   overflow: auto;
   margin: 0;
   padding: 12px;
@@ -1733,6 +1804,54 @@ a {
   font-size: 11px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
+
+.execution-output-placeholder {
+  display: flex;
+  min-height: 260px;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  color: #82948a;
+  font-size: 11px;
+  text-align: center;
+}
+
+.execution-output-symbol {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid rgb(117 209 165 / 24%);
+  border-radius: 9px;
+  background: rgb(117 209 165 / 8%);
+  color: #75d1a5;
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.execution-output-running {
+  color: #c3d6ca;
+}
+
+.execution-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgb(117 209 165 / 22%);
+  border-top-color: #75d1a5;
+  border-radius: 50%;
+  animation: execution-spin 0.8s linear infinite;
+}
+
+@keyframes execution-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .execution-truncated-note {
@@ -1740,21 +1859,6 @@ a {
   padding: 0 12px 9px;
   color: #d8bd83;
   font-size: 10px;
-}
-
-.execution-result-heading:has(.execution-status-running) {
-  justify-content: flex-start;
-}
-
-.execution-status-running + .execution-details {
-  display: none;
-}
-
-.execution-status-running::after {
-  color: #82948a;
-  content: 'Waiting for the isolated container…';
-  font-size: 10px;
-  font-weight: 400;
 }
 
 .assistant-markdown blockquote {
@@ -2211,6 +2315,23 @@ a {
 }
 
 @media (max-width: 760px) {
+  .execution-result-heading {
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .execution-details {
+    justify-content: flex-start;
+  }
+
+  .assistant-markdown .code-block-source,
+  .code-editor,
+  .assistant-markdown .execution-result-content {
+    height: 300px;
+    min-height: 200px;
+    max-height: 50vh;
+  }
+
   .postgres-mcp-fields {
     grid-template-columns: minmax(0, 1fr);
   }
