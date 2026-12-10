@@ -20,6 +20,7 @@ func NewRouter(
 	postgresMCPResolverHandler *PostgresMCPResolverHandler,
 	googleSheetsHandler *GoogleSheetsHandler,
 	mcpAccessHandler *MCPAccessHandler,
+	imageHandler *ImageHandler,
 	allowedOrigins []string,
 	logger *slog.Logger,
 ) *gin.Engine {
@@ -28,6 +29,9 @@ func NewRouter(
 	router.GET("/healthz", func(c *gin.Context) {
 		c.String(http.StatusOK, "ok\n")
 	})
+	if imageHandler != nil {
+		router.GET("/images/:imageID", imageHandler.Serve)
+	}
 	router.POST("/auth/register", authHandler.Register)
 	router.POST("/auth/login", authHandler.Login)
 	router.POST("/auth/logout", authHandler.Logout)

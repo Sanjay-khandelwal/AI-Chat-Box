@@ -63,6 +63,12 @@ export function ChatTranscript({ messages, isSending, statusMessage }: ChatTrans
   const lastMessage = messages[messages.length - 1]
   const isWaitingForFirstChunk =
     lastMessage?.role === 'assistant' && lastMessage.content === ''
+  const precedingMessage = messages[messages.length - 2]
+  const isGeneratingImage =
+    isSending &&
+    isWaitingForFirstChunk &&
+    precedingMessage?.role === 'user' &&
+    /^\/image(?:\s|$)/i.test(precedingMessage.content.trim())
 
   return (
     <section className="transcript" aria-label="Conversation" aria-live="polite">
@@ -89,7 +95,31 @@ export function ChatTranscript({ messages, isSending, statusMessage }: ChatTrans
           />
         )
       })}
-      {isSending && isWaitingForFirstChunk && (
+      {isGeneratingImage && (
+        <div className="message-row message-row-assistant" role="status" aria-live="polite">
+          <div className="message-avatar message-avatar-assistant" role="img" aria-label="AI assistant">
+            <span className="assistant-avatar-robot">
+              <RobotAvatarIcon />
+            </span>
+          </div>
+          <div className="message-content image-generation-content">
+            <div className="image-generation-card">
+              <div className="image-generation-preview" aria-hidden="true">
+                <span className="image-generation-glow" />
+                <span className="image-generation-shimmer" />
+              </div>
+              <div className="image-generation-caption">
+                <span className="image-generation-spinner" aria-hidden="true" />
+                <div>
+                  <strong>Creating your image</strong>
+                  <p>Bringing your prompt to life. This may take a moment.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {isSending && isWaitingForFirstChunk && !isGeneratingImage && (
         <p className="typing-indicator">{statusMessage || 'Assistant is thinking…'}</p>
       )}
       <div ref={bottomRef} />

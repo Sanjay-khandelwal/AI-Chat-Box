@@ -48,6 +48,9 @@ const markdownComponents = {
       {children}
     </a>
   ),
+  img: ({ src, alt }: ComponentProps<'img'>) => (
+    <img className="generated-image" src={src} alt={alt || 'Generated image'} />
+  ),
 }
 
 export function ResponseSection({ title, content }: ResponseSectionProps) {

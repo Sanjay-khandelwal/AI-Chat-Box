@@ -10,6 +10,7 @@ export function ChatComposer() {
   const [message, setMessage] = useState('')
   const [documents, setDocuments] = useState<File[]>([])
   const [documentError, setDocumentError] = useState<string | null>(null)
+  const [showCommands, setShowCommands] = useState(false)
   const messageInputRef = useRef<HTMLTextAreaElement>(null)
   const isSending = useChatStore((state) => state.isSending)
   const isLoading = useChatStore((state) => state.isLoading)
@@ -60,6 +61,7 @@ export function ChatComposer() {
 
     void sendMessage(message, documents)
     setMessage('')
+    setShowCommands(false)
     setDocuments([])
     setDocumentError(null)
   }
@@ -69,6 +71,22 @@ export function ChatComposer() {
       <label className="visually-hidden" htmlFor="chat-message">
         Message
       </label>
+      {showCommands && (
+        <div className="slash-command-menu" role="listbox" aria-label="Chat commands">
+          <button
+            type="button"
+            role="option"
+            onClick={() => {
+              setMessage('/image ')
+              setShowCommands(false)
+              messageInputRef.current?.focus()
+            }}
+          >
+            <span className="slash-command-name">/image</span>
+            <span className="slash-command-description">Generate an image from a prompt</span>
+          </button>
+        </div>
+      )}
       <div className="document-picker">
         <label className="attach-button" htmlFor="chat-documents">
           Attach documents
@@ -106,7 +124,11 @@ export function ChatComposer() {
         ref={messageInputRef}
         id="chat-message"
         value={message}
-        onChange={(event) => setMessage(event.target.value)}
+        onChange={(event) => {
+          const nextMessage = event.target.value
+          setMessage(nextMessage)
+          setShowCommands(nextMessage === '/' || nextMessage.toLowerCase().startsWith('/i'))
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault()

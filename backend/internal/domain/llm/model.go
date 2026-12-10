@@ -63,6 +63,17 @@ type ToolResult struct {
 	IsError  bool
 }
 
+type GeneratedImage struct {
+	ID          string
+	ContentType string
+	Data        []byte
+}
+
+type ImageGenerator interface {
+	Generate(context.Context, string) (GeneratedImage, error)
+	Image(string) (GeneratedImage, bool)
+}
+
 type ToolProvider interface {
 	ListTools(context.Context, string) ([]Tool, error)
 	CallTool(context.Context, string, string, json.RawMessage) (ToolResult, error)

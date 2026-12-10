@@ -11,6 +11,7 @@ import (
 
 type Config struct {
 	LLMConfig          LLMConfig
+	ImageConfig        ImageConfig
 	ServerPort         int
 	CORSAllowedOrigins []string
 	AuthCookieSecure   bool
@@ -43,6 +44,7 @@ func load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	imageConfig := loadImageConfig()
 
 	corsAllowedOrigins, err := loadCORSAllowedOrigins()
 	if err != nil {
@@ -88,6 +90,7 @@ func load() (Config, error) {
 
 	return Config{
 		LLMConfig:          llmConfig,
+		ImageConfig:        imageConfig,
 		ServerPort:         port,
 		CORSAllowedOrigins: corsAllowedOrigins,
 		AuthCookieSecure:   authCookieSecure,

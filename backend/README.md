@@ -66,6 +66,15 @@ The PostgreSQL integration test runs when `TEST_DATABASE_URL` points to a
 disposable PostgreSQL database. It checks migration idempotency and persisted
 auth and conversation operations.
 
+### Image generation
+
+Chat image generation uses Cloudflare Workers AI, independently from Gemini
+text chat. Set `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and
+`CLOUDFLARE_IMAGE_MODEL=@cf/black-forest-labs/flux-1-schnell` in
+`backend/.env`. The API token is only used by the Go backend and is never sent
+to React. Cloudflare Workers AI usage is subject to the account's plan,
+quotas, and pricing.
+
 ### Unified MCP connections: PostgreSQL and Google Sheets
 
 Users can save their own PostgreSQL connection from account settings. The

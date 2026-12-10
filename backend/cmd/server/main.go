@@ -20,6 +20,7 @@ import (
 	applicationusage "ai-chat-box/internal/application/usage"
 	"ai-chat-box/internal/config"
 	"ai-chat-box/internal/domain/llm"
+	infrastructurecloudflare "ai-chat-box/internal/infrastructure/cloudflare"
 	infrastructuredocument "ai-chat-box/internal/infrastructure/document"
 	"ai-chat-box/internal/infrastructure/gemini"
 	"ai-chat-box/internal/infrastructure/postgres"
@@ -95,6 +96,12 @@ func run() error {
 			cfg.LLMConfig.GeminiEmbeddingModel,
 		)
 	}
+	imageGenerator := infrastructurecloudflare.NewImageGenerator(
+		cfg.ImageConfig.CloudflareAccountID,
+		cfg.ImageConfig.CloudflareAPIToken,
+		cfg.ImageConfig.CloudflareModel,
+		cfg.LLMConfig.Timeout,
+	)
 	usageService := applicationusage.NewService(postgres.NewUsageRepository(database))
 	settingsRepository := postgres.NewSettingsRepository(database)
 	settingsService := applicationsettings.NewService(settingsRepository)
@@ -118,9 +125,10 @@ func run() error {
 			cfg.LLMConfig.GeminiModel,
 			postgresMCPAccess,
 			googleSheetsService,
+			imageGenerator,
 		)
 	} else {
-		chatService = chat.NewService(
+		chatService = chat.NewServiceWithMCPAccess(
 			generator,
 			cfg.LLMConfig.SystemPrompt,
 			settingsService,
@@ -129,6 +137,8 @@ func run() error {
 			usageService,
 			cfg.LLMConfig.GeminiModel,
 			postgresMCPAccess,
+			nil,
+			imageGenerator,
 		)
 	}
 	authHandler := httpapi.NewAuthHandler(authService, logger, cfg.AuthCookieSecure)
@@ -154,6 +164,7 @@ func run() error {
 		cfg.MCPServerURL != "",
 	)
 	mcpAccessHandler := httpapi.NewMCPAccessHandler(mcpAccessService, cfg.MCPServerURL, logger)
+	imageHandler := httpapi.NewImageHandler(imageGenerator)
 	handler := httpapi.NewRouter(
 		authHandler,
 		authService,
@@ -165,6 +176,7 @@ func run() error {
 		postgresMCPResolverHandler,
 		googleSheetsHandler,
 		mcpAccessHandler,
+		imageHandler,
 		cfg.CORSAllowedOrigins,
 		logger,
 	)

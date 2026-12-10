@@ -10,7 +10,7 @@ import (
 func TestRouterRegistersSystemPromptSettingsEndpoints(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := NewRouter(
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, []string{"http://localhost:5173"}, slog.Default(),
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, []string{"http://localhost:5173"}, slog.Default(),
 	)
 
 	routes := make(map[string]bool)
