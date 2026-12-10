@@ -52,6 +52,28 @@ func TestCodeExecutionConfigRejectsNetworkEnabled(t *testing.T) {
 	}
 }
 
+func TestCodeExecutionConfigRequiresOneWorkerAndOneContainerPerLanguage(t *testing.T) {
+	path, err := findCodeExecutionConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	configuration, err := loadCodeExecutionConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	configuration.Execution.Concurrency.MaxRunningJobs = 2
+	if err := validateCodeExecutionConfig(configuration); err == nil {
+		t.Fatal("expected concurrent workers to be rejected")
+	}
+
+	configuration.Execution.Concurrency.MaxRunningJobs = 1
+	configuration.Execution.Concurrency.MaxPersistentContainers--
+	if err := validateCodeExecutionConfig(configuration); err == nil {
+		t.Fatal("expected a runtime container count that differs from enabled languages to be rejected")
+	}
+}
+
 func TestCodeExecutionConfigRequiresFile(t *testing.T) {
 	t.Setenv("CODE_EXECUTION_CONFIG", t.TempDir()+string(os.PathSeparator)+"missing.yaml")
 	if _, err := findCodeExecutionConfig(); err == nil {

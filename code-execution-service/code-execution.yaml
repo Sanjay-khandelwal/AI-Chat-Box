@@ -31,8 +31,8 @@ execution:
     # Keep one code execution active; additional requests wait in the bounded queue.
     max_running_jobs: 1
     max_queued_jobs: 16
-    # Caps persistent per-account, per-language containers retained by the worker.
-    max_persistent_containers: 12
+    # Keep one shared, reusable container for each enabled language.
+    max_persistent_containers: 3
   timeout_seconds: 15
   max_timeout_seconds: 30
   max_source_bytes: 1048576
@@ -83,7 +83,7 @@ security:
     memory_swap_limit_mb: 768
     image_pull_timeout_seconds: 300
     cleanup_timeout_seconds: 5
-    # Account containers persist until the execution service shuts down.
+    # Shared language containers are removed when the execution service shuts down.
     cleanup_on_service_shutdown: true
 
 runtimes:
@@ -93,11 +93,12 @@ runtimes:
     source_filename: "main.go"
     environment:
       GOCACHE: "/tmp/go-cache"
+      GOMAXPROCS: "2"
       GOPROXY: "off"
       GOTOOLCHAIN: "local"
     compile:
       enabled: true
-      command: ["go", "build", "-p", "4", "-o", "/workspace/program", "main.go"]
+      command: ["go", "build", "-p", "2", "-o", "/workspace/program", "main.go"]
     run:
       command: ["/workspace/program"]
     timeout_seconds: 30

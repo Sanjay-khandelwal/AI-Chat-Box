@@ -15,7 +15,7 @@ var (
 	ErrMissingAccountID    = domain.ErrMissingAccountID
 	ErrSourceTooLarge      = errors.New("source code exceeds the configured limit")
 	ErrUnsupportedLanguage = errors.New("language is not enabled for execution")
-	ErrQueueFull           = errors.New("code execution queue is full")
+	ErrQueueFull           = domain.ErrQueueFull
 )
 
 type Service interface {

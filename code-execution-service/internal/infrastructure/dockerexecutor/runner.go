@@ -53,22 +53,19 @@ type Config struct {
 	CleanupTimeout           time.Duration
 	MaxPersistentContainers  int
 	CleanupOnServiceShutdown bool
+	SupportedLanguages       []domain.Language
 	Runtimes                 map[domain.Language]Runtime
 }
 
-type containerKey struct {
-	accountID string
-	language  domain.Language
-}
-
 type Runner struct {
-	config     Config
-	logger     *slog.Logger
-	instanceID string
-	mu         sync.Mutex
-	closeMu    sync.Mutex
-	containers map[containerKey]string
-	closed     bool
+	config          Config
+	logger          *slog.Logger
+	instanceID      string
+	mu              sync.Mutex
+	closeMu         sync.Mutex
+	containers      map[domain.Language]string
+	containerErrors map[domain.Language]error
+	closed          bool
 }
 
 var _ domain.Executor = (*Runner)(nil)
@@ -97,6 +94,8 @@ func New(config Config, logger *slog.Logger) (*Runner, error) {
 		!config.CleanupOnServiceShutdown ||
 		config.User == "" ||
 		config.SupervisorUser == "" ||
+		len(config.SupportedLanguages) == 0 ||
+		config.MaxPersistentContainers != len(config.SupportedLanguages) ||
 		len(config.Runtimes) == 0 {
 		return nil, errors.New("invalid or unsafe Docker execution configuration")
 	}
@@ -112,15 +111,26 @@ func New(config Config, logger *slog.Logger) (*Runner, error) {
 			return nil, fmt.Errorf("incomplete Docker runtime configuration for %q", language)
 		}
 	}
+	seenLanguages := make(map[domain.Language]struct{}, len(config.SupportedLanguages))
+	for _, language := range config.SupportedLanguages {
+		if _, exists := config.Runtimes[language]; !exists {
+			return nil, fmt.Errorf("runtime is not configured for supported language %q", language)
+		}
+		if _, exists := seenLanguages[language]; exists {
+			return nil, fmt.Errorf("supported language %q is configured more than once", language)
+		}
+		seenLanguages[language] = struct{}{}
+	}
 	instanceID, err := newExecutionID()
 	if err != nil {
 		return nil, fmt.Errorf("create execution service ID: %w", err)
 	}
 	return &Runner{
-		config:     config,
-		logger:     logger,
-		instanceID: strings.ReplaceAll(instanceID, "-", ""),
-		containers: make(map[containerKey]string),
+		config:          config,
+		logger:          logger,
+		instanceID:      strings.ReplaceAll(instanceID, "-", ""),
+		containers:      make(map[domain.Language]string, len(config.SupportedLanguages)),
+		containerErrors: make(map[domain.Language]error),
 	}, nil
 }
 
@@ -132,8 +142,7 @@ func (runner *Runner) Execute(
 	if !exists {
 		return domain.Result{}, errors.New("runtime is not configured")
 	}
-	request.AccountID = strings.TrimSpace(request.AccountID)
-	if request.AccountID == "" {
+	if strings.TrimSpace(request.AccountID) == "" {
 		return domain.Result{}, domain.ErrMissingAccountID
 	}
 	executionID, err := newExecutionID()
@@ -146,7 +155,7 @@ func (runner *Runner) Execute(
 		Status:      domain.Failed,
 	}
 	startedAt := time.Now()
-	containerID, err := runner.accountContainer(ctx, request.AccountID, request.Language, runtime)
+	containerID, err := runner.executionContainer(request.Language)
 	if err != nil {
 		return domain.Result{}, err
 	}
@@ -180,12 +189,31 @@ func (runner *Runner) Execute(
 		executionCommand.Stderr = stderr
 	}
 	runErr := executionCommand.Run()
+	executionTimedOut := errors.Is(executionContext.Err(), context.DeadlineExceeded)
 	cancelStats()
 	statsWait.Wait()
 	cancelExecution()
 
+	if runErr != nil && !executionTimedOut && ctx.Err() == nil {
+		healthContext, cancelHealth := context.WithTimeout(
+			context.Background(),
+			runner.config.CleanupTimeout,
+		)
+		running, healthErr := runner.containerIsRunning(healthContext, containerID)
+		cancelHealth()
+		if healthErr != nil {
+			runner.markContainerUnhealthy(request.Language, healthErr)
+			return domain.Result{}, fmt.Errorf("check shared runtime container after execution: %w", healthErr)
+		}
+		if !running {
+			healthErr := errors.New("runtime container stopped unexpectedly")
+			runner.markContainerUnhealthy(request.Language, healthErr)
+			return domain.Result{}, healthErr
+		}
+	}
+
 	var executionErr error
-	if errors.Is(executionContext.Err(), context.DeadlineExceeded) {
+	if executionTimedOut {
 		result.Status = domain.Timeout
 	} else if err := ctx.Err(); err != nil {
 		executionErr = fmt.Errorf("execute isolated code: %w", err)
@@ -198,7 +226,7 @@ func (runner *Runner) Execute(
 	} else {
 		var exitError *exec.ExitError
 		if !errors.As(runErr, &exitError) {
-			executionErr = fmt.Errorf("execute code in account container: %w", runErr)
+			executionErr = fmt.Errorf("execute code in shared runtime container: %w", runErr)
 		} else {
 			result.Status = domain.Failed
 			if runner.config.ReturnExitCode {
@@ -209,15 +237,11 @@ func (runner *Runner) Execute(
 	}
 
 	cleanupContext, cancelCleanup := context.WithTimeout(context.Background(), runner.config.CleanupTimeout)
-	cleanupErr := runner.cleanExecutionProcesses(cleanupContext, containerID)
+	cleanupErr := runner.resetExecutionEnvironment(cleanupContext, containerID)
 	cancelCleanup()
 	if cleanupErr != nil {
-		removeErr := runner.removeContainer(containerID)
-		runner.forgetContainer(request.AccountID, request.Language, containerID)
-		if removeErr != nil {
-			cleanupErr = errors.Join(cleanupErr, removeErr)
-		}
-		return domain.Result{}, fmt.Errorf("reset account execution container after run: %w", cleanupErr)
+		runner.markContainerUnhealthy(request.Language, cleanupErr)
+		return domain.Result{}, fmt.Errorf("reset shared runtime container after run: %w", cleanupErr)
 	}
 	if executionErr != nil {
 		return domain.Result{}, executionErr

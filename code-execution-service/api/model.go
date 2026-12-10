@@ -3,8 +3,8 @@ package api
 import "errors"
 
 var (
-	ErrContainerCapacity = errors.New("persistent account container capacity reached")
-	ErrMissingAccountID  = errors.New("authenticated account ID is missing")
+	ErrMissingAccountID = errors.New("authenticated account ID is missing")
+	ErrQueueFull        = errors.New("code execution queue is full")
 )
 
 type Language string

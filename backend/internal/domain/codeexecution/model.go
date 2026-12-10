@@ -8,8 +8,8 @@ import (
 )
 
 var (
-	ErrContainerCapacity    = api.ErrContainerCapacity
 	ErrMissingAccountID     = api.ErrMissingAccountID
+	ErrQueueFull            = api.ErrQueueFull
 	ErrServiceUnavailable   = errors.New("code execution service is unavailable")
 	ErrServiceNotConfigured = errors.New("code execution service is not configured")
 )

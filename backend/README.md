@@ -70,9 +70,12 @@ auth and conversation operations.
 
 Code blocks run only after the user selects **Run code**. The authenticated Go
 API forwards source to the separate code-execution service, which runs it in a
-reused account/language Docker container with networking disabled and
-configured resource limits. The execution service never evaluates source in
-the chat server process.
+reused Python, Node.js, or Go Docker container with networking disabled and
+configured resource limits. All three containers start before the worker
+accepts requests and are removed when it shuts down. Requests are queued and
+executed one at a time; each run's processes and temporary files are cleared
+before the next job. The execution service never evaluates source in the chat
+server process.
 
 Generate a random token in PowerShell:
 
@@ -91,10 +94,10 @@ Copy the printed value to `CODE_EXECUTION_API_TOKEN` in both
 file, so restart both processes after changing the token.
 Keep the execution service bound to a private interface; the default is
 `127.0.0.1:8090`. Requests are queued in memory and processed one at a time.
-Images are pulled at worker startup; an account/language container is created
-on that account's first run, reused only for that account, and removed when the
-worker shuts down. Its bounded `tmpfs` workspace persists for that account
-during the worker's lifetime and is not stored in PostgreSQL. With Docker
+Images are pulled and the three language containers are started at worker
+startup; they are reused by queued requests and removed when the worker shuts
+down. Each run's bounded `tmpfs` workspace is cleared after execution and is
+not stored in PostgreSQL. With Docker
 Engine running, start the services in separate terminals. From the repository
 root, run one command in each terminal:
 
@@ -113,9 +116,8 @@ go run ./cmd/server
 
 The execution service is a standalone Go module in
 `code-execution-service/`; the `backend/` module contains only the chat API.
-The worker pulls the configured Python, Node.js, and Go images on startup when
-they are not already present. The execution settings, limits, and container
-hardening are read from `code-execution-service/code-execution.yaml`, shared by
+The execution settings, limits, and container hardening are read from
+`code-execution-service/code-execution.yaml`, shared by
 the worker and authenticated backend proxy.
 Execution output is temporary and is not stored in PostgreSQL.
 

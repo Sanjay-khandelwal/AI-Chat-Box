@@ -53,9 +53,12 @@ func run() error {
 	}
 	defer func() {
 		if err := runner.Close(); err != nil {
-			logger.Error("clean up account execution containers", "error", err)
+			logger.Error("clean up runtime containers", "error", err)
 		}
 	}()
+	if err := runner.Start(context.Background()); err != nil {
+		return fmt.Errorf("start runtime containers: %w", err)
+	}
 	service := application.NewService(
 		runner,
 		configuration.Execution.SupportedLanguages,
@@ -82,7 +85,7 @@ func run() error {
 	go func() {
 		serveErrors <- server.ListenAndServe()
 	}()
-	logger.Info("code execution service starting", "address", server.Addr)
+	logger.Info("code execution service starting", "address", server.Addr, "runtime_containers", len(configuration.Execution.SupportedLanguages))
 
 	signalContext, stopSignals := signal.NotifyContext(
 		context.Background(),
@@ -106,7 +109,7 @@ func run() error {
 			return fmt.Errorf("shut down code execution API: %w", err)
 		}
 		if err := runner.Close(); err != nil {
-			return fmt.Errorf("clean up account execution containers: %w", err)
+			return fmt.Errorf("clean up runtime containers: %w", err)
 		}
 		return nil
 	}

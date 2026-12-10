@@ -191,9 +191,9 @@ func validateCodeExecutionConfig(configuration CodeExecutionConfig) error {
 		configuration.API.ExecutionIDFormat != "uuid" {
 		return fmt.Errorf("only JSON responses and UUID execution IDs are supported")
 	}
-	if configuration.Execution.Concurrency.MaxRunningJobs < 1 ||
+	if configuration.Execution.Concurrency.MaxRunningJobs != 1 ||
 		configuration.Execution.Concurrency.MaxQueuedJobs < 0 ||
-		configuration.Execution.Concurrency.MaxPersistentContainers < 1 ||
+		configuration.Execution.Concurrency.MaxPersistentContainers != len(configuration.Execution.SupportedLanguages) ||
 		configuration.Execution.TimeoutSeconds < 1 ||
 		configuration.Execution.MaxTimeoutSeconds < configuration.Execution.TimeoutSeconds ||
 		configuration.Execution.MaxSourceBytes < 1 ||

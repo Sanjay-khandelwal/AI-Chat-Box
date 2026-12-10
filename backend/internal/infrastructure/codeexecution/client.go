@@ -86,7 +86,7 @@ func (client *Client) Execute(
 	}
 	if response.StatusCode != http.StatusOK {
 		if response.StatusCode == http.StatusTooManyRequests {
-			return domain.Result{}, domain.ErrContainerCapacity
+			return domain.Result{}, domain.ErrQueueFull
 		}
 		return domain.Result{}, fmt.Errorf("%w: %s", domain.ErrServiceUnavailable, upstreamError(body))
 	}

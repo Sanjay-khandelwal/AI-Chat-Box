@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	domain "ai-chat-box-code-execution/internal/domain/codeexecution"
 )
 
 func (runner *Runner) Close() error {
@@ -19,21 +21,21 @@ func (runner *Runner) Close() error {
 		return nil
 	}
 	runner.closed = true
-	containers := make(map[containerKey]string, len(runner.containers))
-	for key, containerID := range runner.containers {
-		containers[key] = containerID
+	containers := make(map[domain.Language]string, len(runner.containers))
+	for language, containerID := range runner.containers {
+		containers[language] = containerID
 	}
 	runner.mu.Unlock()
 
 	var cleanupErrors []error
-	for key, containerID := range containers {
+	for language, containerID := range containers {
 		if err := runner.removeContainer(containerID); err != nil {
-			cleanupErrors = append(cleanupErrors, fmt.Errorf("remove account container %s: %w", containerID, err))
+			cleanupErrors = append(cleanupErrors, fmt.Errorf("remove runtime container %s: %w", containerID, err))
 			continue
 		}
 		runner.mu.Lock()
-		if runner.containers[key] == containerID {
-			delete(runner.containers, key)
+		if runner.containers[language] == containerID {
+			delete(runner.containers, language)
 		}
 		runner.mu.Unlock()
 	}
@@ -74,13 +76,13 @@ func (runner *Runner) waitForContainerRemoval(containerID string) error {
 				return nil
 			}
 			if !strings.Contains(message, "marked for removal") {
-				return fmt.Errorf("wait for account container removal: %w: %s", err, strings.TrimSpace(string(output)))
+				return fmt.Errorf("wait for runtime container removal: %w: %s", err, strings.TrimSpace(string(output)))
 			}
 		}
 
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("wait for account container removal: %w", ctx.Err())
+			return fmt.Errorf("wait for runtime container removal: %w", ctx.Err())
 		case <-ticker.C:
 		}
 	}

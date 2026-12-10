@@ -10,6 +10,10 @@ import (
 
 func runnerConfig(configuration config.CodeExecutionConfig) dockerexecutor.Config {
 	runtimes := make(map[domain.Language]dockerexecutor.Runtime, len(configuration.Runtimes))
+	supportedLanguages := make([]domain.Language, 0, len(configuration.Execution.SupportedLanguages))
+	for _, language := range configuration.Execution.SupportedLanguages {
+		supportedLanguages = append(supportedLanguages, domain.Language(language))
+	}
 	for language, runtime := range configuration.Runtimes {
 		var compileCommand []string
 		if runtime.Compile.Enabled {
@@ -65,6 +69,7 @@ func runnerConfig(configuration config.CodeExecutionConfig) dockerexecutor.Confi
 		) * time.Second,
 		MaxPersistentContainers:  configuration.Execution.Concurrency.MaxPersistentContainers,
 		CleanupOnServiceShutdown: configuration.Security.Container.CleanupOnServiceShutdown,
+		SupportedLanguages:       supportedLanguages,
 		Runtimes:                 runtimes,
 	}
 }

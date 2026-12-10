@@ -59,6 +59,12 @@ func TestDockerExecutionFlowRunsSupportedLanguages(t *testing.T) {
 			}
 		})
 	}
+	if !sameContainerIDs(
+		addedContainerIDs(executionContainers(t), client.baselineContainerIDs),
+		client.runtimeContainerIDs,
+	) {
+		t.Fatal("runtime containers were not reused for all supported languages")
+	}
 }
 
 func TestDockerExecutionReportsCompileAndRuntimeErrors(t *testing.T) {
@@ -115,14 +121,17 @@ func TestDockerExecutionTimesOutAndCleansUpProcesses(t *testing.T) {
 	if result.Status != domain.Timeout || result.ExitCode != nil {
 		t.Fatalf("execution result = %+v, want timeout without an exit code", result)
 	}
-	if len(executionContainers(t)) == 0 {
-		t.Fatal("account container was removed before service shutdown")
+	if !sameContainerIDs(
+		addedContainerIDs(executionContainers(t), client.baselineContainerIDs),
+		client.runtimeContainerIDs,
+	) {
+		t.Fatal("runtime containers were not reused before shutdown")
 	}
 	if err := client.runner.Close(); err != nil {
 		t.Fatalf("close execution runner: %v", err)
 	}
-	if len(executionContainers(t)) != 0 {
-		t.Fatal("account containers were not removed when the service closed")
+	if !sameContainerIDs(executionContainers(t), client.baselineContainerIDs) {
+		t.Fatal("runtime containers were not removed when the service closed")
 	}
 }
 
@@ -171,7 +180,7 @@ func TestDockerExecutionHandlesConcurrentRequests(t *testing.T) {
 	}
 }
 
-func TestDockerExecutionKeepsAccountStateSeparate(t *testing.T) {
+func TestDockerExecutionClearsSharedContainerBetweenRequests(t *testing.T) {
 	configuration := loadIntegrationConfig(t)
 	client := newIntegrationClient(t, configuration, runnerConfig(configuration))
 	ctx := context.Background()
@@ -179,34 +188,22 @@ func TestDockerExecutionKeepsAccountStateSeparate(t *testing.T) {
 	created, err := client.Execute(ctx, domain.Request{
 		AccountID: "account-a",
 		Language:  domain.Python,
-		Source:    "from pathlib import Path\nPath('/workspace/account-state').write_text('private')\nprint('saved')",
+		Source:    "from pathlib import Path\nPath('/workspace/account-state').write_text('private')\nPath('/tmp/account-temp').write_text('private')\nprint('saved')",
 	})
 	if err != nil || created.Status != domain.Completed {
-		t.Fatalf("create account state: result = %+v, error = %v", created, err)
+		t.Fatalf("create temporary state: result = %+v, error = %v", created, err)
 	}
 
 	isolated, err := client.Execute(ctx, domain.Request{
 		AccountID: "account-b",
 		Language:  domain.Python,
-		Source:    "from pathlib import Path\nprint(Path('/workspace/account-state').read_text())",
+		Source:    "from pathlib import Path\nprint(Path('/workspace/account-state').exists(), Path('/tmp/account-temp').exists())",
 	})
 	if err != nil {
-		t.Fatalf("read other account state: %v", err)
+		t.Fatalf("check previous request state: %v", err)
 	}
-	if isolated.Status != domain.Failed || !strings.Contains(isolated.Stderr, "FileNotFoundError") {
-		t.Fatalf("other account accessed stored state: result = %+v", isolated)
-	}
-
-	persisted, err := client.Execute(ctx, domain.Request{
-		AccountID: "account-a",
-		Language:  domain.Python,
-		Source:    "from pathlib import Path\nprint(Path('/workspace/account-state').read_text())",
-	})
-	if err != nil {
-		t.Fatalf("read own account state: %v", err)
-	}
-	if persisted.Status != domain.Completed || !strings.Contains(persisted.Stdout, "private") {
-		t.Fatalf("account state did not persist: result = %+v", persisted)
+	if isolated.Status != domain.Completed || !strings.Contains(isolated.Stdout, "False False") {
+		t.Fatalf("previous request state was not cleared: result = %+v", isolated)
 	}
 }
 
@@ -238,9 +235,26 @@ func newIntegrationClient(
 	dockerConfiguration dockerexecutor.Config,
 ) *integrationClient {
 	t.Helper()
+	baselineContainerIDs := executionContainers(t)
 	runner, err := dockerexecutor.New(dockerConfiguration, nil)
 	if err != nil {
 		t.Fatalf("dockerexecutor.New() error = %v", err)
+	}
+	t.Cleanup(func() {
+		if err := runner.Close(); err != nil {
+			t.Errorf("close execution runner: %v", err)
+		}
+	})
+	if err := runner.Start(context.Background()); err != nil {
+		t.Fatalf("start execution runner: %v", err)
+	}
+	runtimeContainerIDs := addedContainerIDs(executionContainers(t), baselineContainerIDs)
+	if len(runtimeContainerIDs) != len(configuration.Execution.SupportedLanguages) {
+		t.Fatalf(
+			"started %d runtime containers, want %d",
+			len(runtimeContainerIDs),
+			len(configuration.Execution.SupportedLanguages),
+		)
 	}
 	service := application.NewService(
 		runner,
@@ -260,25 +274,55 @@ func newIntegrationClient(
 	}
 	server := httptest.NewServer(handler.Routes())
 	t.Cleanup(server.Close)
-	t.Cleanup(func() {
-		if err := runner.Close(); err != nil {
-			t.Errorf("close execution runner: %v", err)
-		}
-	})
 
 	return &integrationClient{
-		endpoint:   server.URL + "/executions",
-		httpClient: server.Client(),
-		token:      "integration-test-token",
-		runner:     runner,
+		endpoint:             server.URL + "/executions",
+		httpClient:           server.Client(),
+		token:                "integration-test-token",
+		runner:               runner,
+		baselineContainerIDs: baselineContainerIDs,
+		runtimeContainerIDs:  runtimeContainerIDs,
 	}
 }
 
 type integrationClient struct {
-	endpoint   string
-	httpClient *http.Client
-	token      string
-	runner     *dockerexecutor.Runner
+	endpoint             string
+	httpClient           *http.Client
+	token                string
+	runner               *dockerexecutor.Runner
+	baselineContainerIDs []string
+	runtimeContainerIDs  []string
+}
+
+func addedContainerIDs(current, baseline []string) []string {
+	existing := make(map[string]struct{}, len(baseline))
+	for _, containerID := range baseline {
+		existing[containerID] = struct{}{}
+	}
+	added := make([]string, 0)
+	for _, containerID := range current {
+		if _, exists := existing[containerID]; !exists {
+			added = append(added, containerID)
+		}
+	}
+	return added
+}
+
+func sameContainerIDs(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	ids := make(map[string]int, len(left))
+	for _, containerID := range left {
+		ids[containerID]++
+	}
+	for _, containerID := range right {
+		if ids[containerID] == 0 {
+			return false
+		}
+		ids[containerID]--
+	}
+	return true
 }
 
 func (client *integrationClient) Execute(

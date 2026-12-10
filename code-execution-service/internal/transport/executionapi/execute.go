@@ -62,8 +62,6 @@ func executionError(err error) (int, string) {
 		return http.StatusRequestEntityTooLarge, err.Error()
 	case errors.Is(err, application.ErrQueueFull):
 		return http.StatusTooManyRequests, err.Error()
-	case errors.Is(err, domain.ErrContainerCapacity):
-		return http.StatusTooManyRequests, err.Error()
 	case errors.Is(err, domain.ErrServiceNotConfigured),
 		errors.Is(err, domain.ErrServiceUnavailable):
 		return http.StatusServiceUnavailable, "code execution is temporarily unavailable"

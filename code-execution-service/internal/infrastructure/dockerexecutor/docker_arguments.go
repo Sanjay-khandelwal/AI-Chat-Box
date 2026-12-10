@@ -13,6 +13,7 @@ func (runner *Runner) createArguments(containerName string, runtime Runtime) []s
 		"create",
 		"--pull", configuration.ImagePullPolicy,
 		"--interactive",
+		"--init",
 		"--name", containerName,
 		"--network", "none",
 		"--read-only",

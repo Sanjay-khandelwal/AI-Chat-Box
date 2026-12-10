@@ -68,6 +68,7 @@ func TestNewAcceptsAbsoluteContainerPaths(t *testing.T) {
 		SupervisorUser:           "10000:10000",
 		MaxPersistentContainers:  1,
 		CleanupOnServiceShutdown: true,
+		SupportedLanguages:       []domain.Language{domain.Python},
 		Runtimes: map[domain.Language]Runtime{
 			domain.Python: {
 				Image:          "python:3.13-alpine",
