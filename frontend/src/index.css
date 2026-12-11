@@ -2115,13 +2115,40 @@ a {
   font-size: 12px;
 }
 
+.generated-image-card {
+  width: min(100%, 720px);
+  margin: 0 0 14px;
+}
+
 .generated-image {
   display: block;
-  width: min(100%, 720px);
+  width: 100%;
   max-height: 620px;
   height: auto;
   border-radius: 12px;
   object-fit: contain;
+}
+
+.generated-image-card figcaption {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 8px;
+}
+
+.generated-image-card a {
+  padding: 7px 10px;
+  border: 1px solid #cad6ce;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--brand-dark);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.generated-image-card a:hover {
+  border-color: #98aaa0;
+  background: #f4f7f5;
 }
 
 .composer {

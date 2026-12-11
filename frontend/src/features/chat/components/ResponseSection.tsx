@@ -40,6 +40,23 @@ function MarkdownPre({ children }: ComponentProps<'pre'>) {
   return <pre>{children}</pre>
 }
 
+function GeneratedImage({ src, alt }: { src?: string; alt?: string }) {
+  if (!src) {
+    return null
+  }
+  const imageID = src.split('/').filter(Boolean).pop() ?? 'generated-image'
+  return (
+    <figure className="generated-image-card">
+      <img className="generated-image" src={src} alt={alt || 'Generated image'} />
+      <figcaption>
+        <a href={src} download={`${imageID}.png`}>
+          Download image
+        </a>
+      </figcaption>
+    </figure>
+  )
+}
+
 function remarkLineBreaks() {
   return (tree: MarkdownNode) => {
     function replaceBreaks(node: MarkdownNode) {
@@ -76,7 +93,7 @@ const markdownComponents = {
     </a>
   ),
   img: ({ src, alt }: ComponentProps<'img'>) => (
-    <img className="generated-image" src={src} alt={alt || 'Generated image'} />
+    <GeneratedImage src={typeof src === 'string' ? src : undefined} alt={alt} />
   ),
   code: MarkdownCode,
   pre: MarkdownPre,

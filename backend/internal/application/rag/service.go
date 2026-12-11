@@ -42,6 +42,7 @@ type chunk struct {
 
 type vectorStore interface {
 	StoreChunks(context.Context, string, string, []document.VectorChunk) error
+	HasChunks(context.Context, string, string) (bool, error)
 	SearchChunks(context.Context, string, string, []float32, string, int) ([]document.VectorChunk, error)
 }
 
@@ -83,6 +84,18 @@ func (service *service) Process(
 	}
 	if strings.TrimSpace(query) == "" {
 		return nil, errors.New("RAG query cannot be empty")
+	}
+	if len(uploads) == 0 && userID != "" {
+		if service.store == nil {
+			return nil, nil
+		}
+		hasChunks, err := service.store.HasChunks(ctx, userID, conversationID)
+		if err != nil {
+			return nil, fmt.Errorf("check stored document chunks: %w", err)
+		}
+		if !hasChunks {
+			return nil, nil
+		}
 	}
 
 	var chunks []chunk

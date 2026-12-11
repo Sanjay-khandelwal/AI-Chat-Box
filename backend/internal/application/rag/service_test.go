@@ -15,6 +15,25 @@ func (fakeEmbedder) EmbedQuery(context.Context, string) ([]float32, error) {
 	return []float32{1, 0}, nil
 }
 
+type countingEmbedder struct {
+	queryCalls int
+	batchCalls int
+}
+
+func (embedder *countingEmbedder) EmbedQuery(context.Context, string) ([]float32, error) {
+	embedder.queryCalls++
+	return []float32{1, 0}, nil
+}
+
+func (embedder *countingEmbedder) EmbedBatch(_ context.Context, texts []string) ([][]float32, error) {
+	embedder.batchCalls++
+	vectors := make([][]float32, len(texts))
+	for index := range vectors {
+		vectors[index] = []float32{1, 0}
+	}
+	return vectors, nil
+}
+
 func (fakeEmbedder) EmbedBatch(_ context.Context, texts []string) ([][]float32, error) {
 	vectors := make([][]float32, len(texts))
 	for index, text := range texts {
@@ -52,6 +71,14 @@ func (store *fakeVectorStore) StoreChunks(
 	key := owner + "/" + conversation
 	store.chunksByConversation[key] = append(store.chunksByConversation[key], chunks...)
 	return nil
+}
+
+func (store *fakeVectorStore) HasChunks(
+	_ context.Context,
+	owner string,
+	conversation string,
+) (bool, error) {
+	return len(store.chunksByConversation[owner+"/"+conversation]) > 0, nil
 }
 
 func (store *fakeVectorStore) SearchChunks(
@@ -148,6 +175,29 @@ func TestProcessRetrievesPriorOwnerDocumentsWithoutUploads(t *testing.T) {
 	}
 	if len(otherConversationSources) != 0 {
 		t.Fatalf("expected no cross-conversation documents, got %+v", otherConversationSources)
+	}
+}
+
+func TestProcessSkipsEmbeddingWithoutConversationDocuments(t *testing.T) {
+	embedder := &countingEmbedder{}
+	store := &fakeVectorStore{}
+	service := NewService(embedder, fakeExtractor{}, store)
+
+	sources, err := service.Process(
+		context.Background(),
+		"user-1",
+		"conversation-without-documents",
+		"How does authentication work?",
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("Process returned error: %v", err)
+	}
+	if len(sources) != 0 {
+		t.Fatalf("sources = %+v, want none", sources)
+	}
+	if embedder.queryCalls != 0 || embedder.batchCalls != 0 {
+		t.Fatalf("embedding calls = query:%d batch:%d, want none", embedder.queryCalls, embedder.batchCalls)
 	}
 }
 

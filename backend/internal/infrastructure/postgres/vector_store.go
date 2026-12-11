@@ -131,6 +131,32 @@ func (store *VectorStore) StoreChunks(
 	return nil
 }
 
+func (store *VectorStore) HasChunks(
+	ctx context.Context,
+	userID string,
+	conversationID string,
+) (bool, error) {
+	if userID == "" {
+		return false, errors.New("vector chunk owner is required")
+	}
+	var exists bool
+	err := store.database.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM document_chunks
+			WHERE owner_id = $1
+			  AND (($2 = '' AND conversation_id IS NULL)
+			       OR conversation_id = NULLIF($2, '')::uuid)
+		)`,
+		userID,
+		conversationID,
+	).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("check document vector chunks: %w", err)
+	}
+	return exists, nil
+}
+
 func (store *VectorStore) SearchChunks(
 	ctx context.Context,
 	userID string,
