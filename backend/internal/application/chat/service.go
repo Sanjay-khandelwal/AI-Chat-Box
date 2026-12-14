@@ -128,9 +128,6 @@ func (service *service) Send(
 	prompt llm.Prompt,
 	uploads []document.Upload,
 ) (llm.Response, error) {
-	if imagePrompt, ok := imageGenerationPrompt(prompt.Text); ok {
-		return service.generateImage(ctx, imagePrompt)
-	}
 	prompt, sources, err := service.preparePrompt(ctx, userID, "", prompt, uploads)
 	if err != nil {
 		return llm.Response{}, err
@@ -145,16 +142,6 @@ func (service *service) Stream(
 	uploads []document.Upload,
 	onChunk func(string) error,
 ) (llm.Response, error) {
-	if imagePrompt, ok := imageGenerationPrompt(prompt.Text); ok {
-		response, err := service.generateImage(ctx, imagePrompt)
-		if err != nil {
-			return llm.Response{}, err
-		}
-		if err := onChunk(response.Text); err != nil {
-			return llm.Response{}, err
-		}
-		return response, nil
-	}
 	prompt, sources, err := service.preparePrompt(ctx, userID, "", prompt, uploads)
 	if err != nil {
 		return llm.Response{}, err
@@ -170,11 +157,6 @@ func (service *service) StreamInConversation(
 	uploads []document.Upload,
 	onChunk func(string) error,
 ) (llm.Response, error) {
-	if imagePrompt, ok := imageGenerationPrompt(prompt.Text); ok {
-		return service.streamImageInConversation(
-			ctx, userID, conversationID, prompt.Text, imagePrompt, onChunk,
-		)
-	}
 	prompt, sources, message, err := service.prepareConversationPrompt(ctx, userID, conversationID, prompt, uploads)
 	if err != nil {
 		return llm.Response{}, err
@@ -430,76 +412,6 @@ func (service *service) streamPrepared(
 	return response, nil
 }
 
-func imageGenerationPrompt(message string) (string, bool) {
-	message = strings.TrimSpace(message)
-	lowerMessage := strings.ToLower(message)
-	if lowerMessage != "/image" && !strings.HasPrefix(lowerMessage, "/image ") {
-		return "", false
-	}
-	remainder := strings.TrimSpace(message[len("/image"):])
-	if remainder == "" {
-		return "", true
-	}
-	return remainder, true
-}
-
-func (service *service) generateImage(ctx context.Context, prompt string) (llm.Response, error) {
-	if service.imageGenerator == nil {
-		return llm.Response{}, errors.New("Hugging Face image generation is not configured")
-	}
-	if strings.TrimSpace(prompt) == "" {
-		return llm.Response{}, errors.New("image prompt cannot be empty")
-	}
-	image, err := service.imageGenerator.Generate(ctx, prompt)
-	if err != nil {
-		return llm.Response{}, err
-	}
-	return llm.Response{
-		Text: "![Generated image](/images/" + image.ID + ")",
-	}, nil
-}
-
-func (service *service) streamImageInConversation(
-	ctx context.Context,
-	userID string,
-	conversationID string,
-	userMessage string,
-	imagePrompt string,
-	onChunk func(string) error,
-) (llm.Response, error) {
-	if service.conversations == nil {
-		return llm.Response{}, errors.New("conversation storage is not configured")
-	}
-	conversation, err := service.conversations.Get(ctx, userID, conversationID)
-	if err != nil {
-		return llm.Response{}, fmt.Errorf("load conversation context: %w", err)
-	}
-	if len(conversation.Messages)+2 > conversationdomain.MaxMessages {
-		return llm.Response{}, conversationdomain.ErrMessageLimit
-	}
-	if err := service.conversations.AddMessage(ctx, userID, conversationID, conversationdomain.Message{
-		Role:    conversationdomain.UserRole,
-		Content: strings.TrimSpace(userMessage),
-	}); err != nil {
-		return llm.Response{}, fmt.Errorf("store user message: %w", err)
-	}
-
-	response, err := service.generateImage(ctx, imagePrompt)
-	if err != nil {
-		return llm.Response{}, err
-	}
-	if err := onChunk(response.Text); err != nil {
-		return llm.Response{}, err
-	}
-	if err := service.conversations.AddMessage(ctx, userID, conversationID, conversationdomain.Message{
-		Role:    conversationdomain.AssistantRole,
-		Content: response.Text,
-	}); err != nil {
-		return llm.Response{}, fmt.Errorf("store assistant message: %w", err)
-	}
-	return response, nil
-}
-
 func (service *service) preparePrompt(
 	ctx context.Context,
 	userID string,
@@ -513,9 +425,14 @@ func (service *service) preparePrompt(
 	}
 	prompt.SystemInstruction = service.systemPrompt
 	prompt.MCPUserID = ""
+	prompt.ImageUserID = ""
 	prompt.MCPWriteConfirmedTool = ""
 	prompt.MCPWriteConfirmedArgs = nil
 	prompt.EnsureUsageBudget = nil
+	if userID != "" && service.imageGenerator != nil {
+		prompt.ImageUserID = userID
+		prompt.SystemInstruction += "\n\nFor image-generation requests, call the generate_image tool exactly once with a detailed prompt. After the tool returns, reply with the exact image URL as Markdown: ![Generated image](imageUrl). Do not describe the image as generated before the tool succeeds."
+	}
 	if userID != "" && service.postgresMCP != nil {
 		configuration, err := service.postgresMCP.Get(ctx, userID)
 		if err != nil {

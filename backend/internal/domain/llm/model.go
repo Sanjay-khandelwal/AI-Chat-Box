@@ -11,6 +11,7 @@ type Prompt struct {
 	Sources               []Source
 	History               []Message
 	MCPUserID             string
+	ImageUserID           string
 	MCPWriteConfirmedTool string
 	MCPWriteConfirmedArgs json.RawMessage
 	EnsureUsageBudget     func(context.Context, int64, int64) error

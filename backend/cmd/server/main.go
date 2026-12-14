@@ -14,6 +14,7 @@ import (
 	applicationcodeexecution "ai-chat-box/internal/application/codeexecution"
 	applicationconversation "ai-chat-box/internal/application/conversation"
 	applicationgooglesheets "ai-chat-box/internal/application/googlesheets"
+	applicationimage "ai-chat-box/internal/application/image"
 	applicationmcpaccess "ai-chat-box/internal/application/mcpaccess"
 	applicationpostgresmcp "ai-chat-box/internal/application/postgresmcp"
 	applicationrag "ai-chat-box/internal/application/rag"
@@ -81,28 +82,23 @@ func run() error {
 		}
 		toolProvider = provider
 	}
-	var generator *gemini.GeminiClient
-	if toolProvider != nil {
-		generator = gemini.NewGeminiClientWithToolProvider(
-			cfg.LLMConfig.GeminiAPIKey,
-			cfg.LLMConfig.GeminiModel,
-			cfg.LLMConfig.Timeout,
-			cfg.LLMConfig.GeminiEmbeddingModel,
-			toolProvider,
-		)
-	} else {
-		generator = gemini.NewGeminiClient(
-			cfg.LLMConfig.GeminiAPIKey,
-			cfg.LLMConfig.GeminiModel,
-			cfg.LLMConfig.Timeout,
-			cfg.LLMConfig.GeminiEmbeddingModel,
-		)
-	}
 	imageGenerator := infrastructurecloudflare.NewImageGenerator(
 		cfg.ImageConfig.CloudflareAccountID,
 		cfg.ImageConfig.CloudflareAPIToken,
 		cfg.ImageConfig.CloudflareModel,
 		cfg.LLMConfig.Timeout,
+	)
+	imageTool, err := applicationimage.NewTool(imageGenerator)
+	if err != nil {
+		return fmt.Errorf("configure image generation tool: %w", err)
+	}
+	generator := gemini.NewGeminiClientWithImageTool(
+		cfg.LLMConfig.GeminiAPIKey,
+		cfg.LLMConfig.GeminiModel,
+		cfg.LLMConfig.Timeout,
+		cfg.LLMConfig.GeminiEmbeddingModel,
+		toolProvider,
+		imageTool,
 	)
 	usageService := applicationusage.NewService(postgres.NewUsageRepository(database))
 	settingsRepository := postgres.NewSettingsRepository(database)

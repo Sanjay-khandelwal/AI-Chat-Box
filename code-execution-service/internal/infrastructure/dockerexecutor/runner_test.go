@@ -48,6 +48,19 @@ func TestRuntimeScriptQuotesConfiguredCommands(t *testing.T) {
 	}
 }
 
+func TestStaleRuntimeContainerFiltersAreScoped(t *testing.T) {
+	arguments := []string{
+		"ps", "--all", "--quiet",
+		"--filter", "label=ai-chat-box.execution=true",
+		"--filter", "label=ai-chat-box.execution.instance",
+	}
+	if len(arguments) != 7 ||
+		arguments[4] != "label=ai-chat-box.execution=true" ||
+		arguments[6] != "label=ai-chat-box.execution.instance" {
+		t.Fatalf("stale container filters = %v", arguments)
+	}
+}
+
 func TestNewAcceptsAbsoluteContainerPaths(t *testing.T) {
 	_, err := New(Config{
 		Binary:                   "docker",

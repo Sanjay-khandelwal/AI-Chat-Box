@@ -11,9 +11,35 @@ import (
 )
 
 func (runner *Runner) Start(ctx context.Context) error {
+	if err := runner.removeStaleRuntimeContainers(ctx); err != nil {
+		return err
+	}
 	for _, language := range runner.config.SupportedLanguages {
 		if err := runner.startRuntimeContainer(ctx, language); err != nil {
 			return fmt.Errorf("start %s execution container: %w", language, err)
+		}
+	}
+	return nil
+}
+
+func (runner *Runner) removeStaleRuntimeContainers(ctx context.Context) error {
+	commandContext, cancel := context.WithTimeout(ctx, runner.config.CleanupTimeout)
+	defer cancel()
+	output, err := exec.CommandContext(
+		commandContext,
+		runner.config.Binary,
+		"ps",
+		"--all",
+		"--quiet",
+		"--filter", "label=ai-chat-box.execution=true",
+		"--filter", "label=ai-chat-box.execution.instance",
+	).Output()
+	if err != nil {
+		return fmt.Errorf("list stale runtime containers: %w", err)
+	}
+	for _, containerID := range strings.Fields(string(output)) {
+		if err := runner.removeContainer(containerID); err != nil {
+			return fmt.Errorf("remove stale runtime container %s: %w", containerID, err)
 		}
 	}
 	return nil

@@ -99,9 +99,13 @@ func (client *GeminiClient) Respond(ctx context.Context, prompt llm.Prompt) (llm
 				}
 				executedGoogleSheetsWrites++
 			}
-			toolResult, err := client.toolProvider.CallTool(
+			provider, providerUserID, ok := client.toolProviderForCall(ctx, prompt, call.Name)
+			if !ok {
+				return responseWithUsage(inputTokens, outputTokens), fmt.Errorf("Gemini requested an unlisted tool %q", call.Name)
+			}
+			toolResult, err := provider.CallTool(
 				ctx,
-				prompt.MCPUserID,
+				providerUserID,
 				call.Name,
 				call.Args,
 			)
@@ -144,7 +148,8 @@ func (client *GeminiClient) Stream(
 	if onChunk == nil {
 		return llm.Response{}, errors.New("Gemini stream callback is required")
 	}
-	if prompt.MCPUserID != "" && client.toolProvider != nil {
+	if (prompt.MCPUserID != "" && client.toolProvider != nil) ||
+		(prompt.ImageUserID != "" && client.imageToolProvider != nil) {
 		result, err := client.Respond(ctx, prompt)
 		if err != nil {
 			return llm.Response{}, err
@@ -347,21 +352,29 @@ func (client *GeminiClient) generateContent(
 }
 
 func (client *GeminiClient) toolsForPrompt(ctx context.Context, prompt llm.Prompt) ([]llm.Tool, error) {
-	if prompt.MCPUserID == "" || client.toolProvider == nil {
-		return nil, nil
+	var tools []llm.Tool
+	if prompt.MCPUserID != "" && client.toolProvider != nil {
+		mcpTools, err := client.toolProvider.ListTools(ctx, prompt.MCPUserID)
+		if err != nil {
+			return nil, fmt.Errorf("load MCP tools: %w", err)
+		}
+		tools = append(tools, mcpTools...)
 	}
-	tools, err := client.toolProvider.ListTools(ctx, prompt.MCPUserID)
-	if err != nil {
-		return nil, fmt.Errorf("load MCP tools: %w", err)
+	if prompt.ImageUserID != "" && client.imageToolProvider != nil {
+		imageTools, err := client.imageToolProvider.ListTools(ctx, prompt.ImageUserID)
+		if err != nil {
+			return nil, fmt.Errorf("load image tools: %w", err)
+		}
+		tools = append(tools, imageTools...)
 	}
 	seen := make(map[string]struct{}, len(tools))
 	for index := range tools {
 		tool := &tools[index]
 		if strings.TrimSpace(tool.Name) == "" || len(tool.InputSchema) == 0 || !json.Valid(tool.InputSchema) {
-			return nil, errors.New("MCP server returned a tool with an invalid schema")
+			return nil, errors.New("tool provider returned a tool with an invalid schema")
 		}
 		if _, exists := seen[tool.Name]; exists {
-			return nil, fmt.Errorf("MCP server returned duplicate tool %q", tool.Name)
+			return nil, fmt.Errorf("tool provider returned duplicate tool %q", tool.Name)
 		}
 		seen[tool.Name] = struct{}{}
 		schema, err := normalizeGeminiSchema(tool.InputSchema)
@@ -371,6 +384,34 @@ func (client *GeminiClient) toolsForPrompt(ctx context.Context, prompt llm.Promp
 		tool.InputSchema = schema
 	}
 	return tools, nil
+}
+
+func (client *GeminiClient) toolProviderForCall(
+	ctx context.Context,
+	prompt llm.Prompt,
+	toolName string,
+) (llm.ToolProvider, string, bool) {
+	if prompt.MCPUserID != "" && client.toolProvider != nil {
+		tools, err := client.toolProvider.ListTools(ctx, prompt.MCPUserID)
+		if err == nil {
+			for _, tool := range tools {
+				if tool.Name == toolName {
+					return client.toolProvider, prompt.MCPUserID, true
+				}
+			}
+		}
+	}
+	if prompt.ImageUserID != "" && client.imageToolProvider != nil {
+		tools, err := client.imageToolProvider.ListTools(ctx, prompt.ImageUserID)
+		if err == nil {
+			for _, tool := range tools {
+				if tool.Name == toolName {
+					return client.imageToolProvider, prompt.ImageUserID, true
+				}
+			}
+		}
+	}
+	return nil, "", false
 }
 
 func normalizeGeminiSchema(input json.RawMessage) (json.RawMessage, error) {

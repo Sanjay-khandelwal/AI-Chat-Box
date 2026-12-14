@@ -18,6 +18,7 @@ type GeminiClient struct {
 	embeddingEndpoint string
 	embeddingModel    string
 	toolProvider      llm.ToolProvider
+	imageToolProvider llm.ToolProvider
 }
 
 func NewGeminiClient(apiKey, model string, timeout time.Duration, embeddingModels ...string) *GeminiClient {
@@ -52,5 +53,24 @@ func NewGeminiClientWithToolProvider(
 ) *GeminiClient {
 	client := NewGeminiClient(apiKey, model, timeout, embeddingModel)
 	client.toolProvider = toolProvider
+	return client
+}
+
+func NewGeminiClientWithImageTool(
+	apiKey string,
+	model string,
+	timeout time.Duration,
+	embeddingModel string,
+	toolProvider llm.ToolProvider,
+	imageToolProvider llm.ToolProvider,
+) *GeminiClient {
+	client := NewGeminiClientWithToolProvider(
+		apiKey,
+		model,
+		timeout,
+		embeddingModel,
+		toolProvider,
+	)
+	client.imageToolProvider = imageToolProvider
 	return client
 }

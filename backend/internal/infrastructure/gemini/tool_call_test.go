@@ -53,6 +53,7 @@ func TestRespondInvokesPostgresMCPFunctionAndContinuesGeneration(t *testing.T) {
 		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
 			t.Errorf("decode Gemini request: %v", err)
 		}
+
 		assertNoAdditionalProperties(t, payload)
 
 		if strings.HasSuffix(request.URL.Path, ":countTokens") {
@@ -141,6 +142,57 @@ func TestRespondInvokesPostgresMCPFunctionAndContinuesGeneration(t *testing.T) {
 	part, ok := parts[0].(map[string]any)
 	if !ok || part["functionResponse"] == nil {
 		t.Fatalf("tool response part = %#v", parts[0])
+	}
+}
+
+func TestRespondInvokesImageToolAndContinuesGeneration(t *testing.T) {
+	var requestCount int
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requestCount++
+		writer.Header().Set("Content-Type", "application/json")
+		if requestCount == 1 {
+			_, _ = writer.Write([]byte(`{
+				"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"generate_image","args":{"prompt":"A blue mountain at sunrise"}}}]}}],
+				"usageMetadata":{"promptTokenCount":20,"candidatesTokenCount":5}
+			}`))
+			return
+		}
+		_, _ = writer.Write([]byte(`{
+			"candidates":[{"content":{"role":"model","parts":[{"text":"![Generated image](/images/image-123)"}]}}],
+			"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":10}
+		}`))
+	}))
+	defer server.Close()
+
+	imageProvider := &fakeToolProvider{tools: []llm.Tool{{
+		Name:        "generate_image",
+		Description: "Generate an image.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"prompt":{"type":"string"}},"required":["prompt"]}`),
+	}}}
+	client := NewGeminiClientWithImageTool(
+		"test-key",
+		"test-model",
+		time.Second,
+		"",
+		nil,
+		imageProvider,
+	)
+	client.endpoint = server.URL + "/models/test-model:generateContent"
+	client.httpClient = server.Client()
+
+	response, err := client.Respond(context.Background(), llm.Prompt{
+		Text:        "/image A blue mountain at sunrise",
+		ImageUserID: "user-123",
+	})
+	if err != nil {
+		t.Fatalf("Respond() error = %v", err)
+	}
+	if response.Text != "![Generated image](/images/image-123)" {
+		t.Fatalf("response text = %q", response.Text)
+	}
+	if imageProvider.calledName != "generate_image" ||
+		string(imageProvider.calledArgs) != `{"prompt":"A blue mountain at sunrise"}` {
+		t.Fatalf("image tool call = %q %s", imageProvider.calledName, imageProvider.calledArgs)
 	}
 }
 

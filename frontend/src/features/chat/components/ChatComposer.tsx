@@ -11,6 +11,7 @@ export function ChatComposer() {
   const [documents, setDocuments] = useState<File[]>([])
   const [documentError, setDocumentError] = useState<string | null>(null)
   const [showCommands, setShowCommands] = useState(false)
+  const [commandError, setCommandError] = useState<string | null>(null)
   const messageInputRef = useRef<HTMLTextAreaElement>(null)
   const isSending = useChatStore((state) => state.isSending)
   const isLoading = useChatStore((state) => state.isLoading)
@@ -58,12 +59,18 @@ export function ChatComposer() {
     if (!message.trim() || isDisabled) {
       return
     }
+    if (/^\/image\s*$/i.test(message.trim())) {
+      setCommandError('Add a description of the image you want to generate.')
+      messageInputRef.current?.focus()
+      return
+    }
 
     void sendMessage(message, documents)
     setMessage('')
     setShowCommands(false)
     setDocuments([])
     setDocumentError(null)
+    setCommandError(null)
   }
 
   return (
@@ -79,7 +86,12 @@ export function ChatComposer() {
             onClick={() => {
               setMessage('/image ')
               setShowCommands(false)
-              messageInputRef.current?.focus()
+              setCommandError(null)
+              requestAnimationFrame(() => {
+                const input = messageInputRef.current
+                input?.focus()
+                input?.setSelectionRange(input.value.length, input.value.length)
+              })
             }}
           >
             <span className="slash-command-name">/image</span>
@@ -127,6 +139,7 @@ export function ChatComposer() {
         onChange={(event) => {
           const nextMessage = event.target.value
           setMessage(nextMessage)
+          setCommandError(null)
           setShowCommands(nextMessage === '/' || nextMessage.toLowerCase().startsWith('/i'))
         }}
         onKeyDown={(event) => {
@@ -135,11 +148,12 @@ export function ChatComposer() {
             event.currentTarget.form?.requestSubmit()
           }
         }}
-        placeholder="Ask anything..."
+        placeholder={/^\/image\b/i.test(message) ? 'Describe the image you want to generate...' : 'Ask anything...'}
         maxLength={4000}
         disabled={isDisabled}
         rows={1}
       />
+      {commandError && <p className="document-error" role="alert">{commandError}</p>}
       <div className="composer-footer">
         <span className="composer-hint visually-hidden">
           {documents.length > 0
