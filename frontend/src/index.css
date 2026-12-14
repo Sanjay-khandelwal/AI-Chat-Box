@@ -2268,14 +2268,23 @@ a {
 }
 
 .audio-record-button {
+  display: inline-flex;
+  width: 36px;
   height: 36px;
-  padding: 6px 10px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: #fff;
   color: var(--brand-dark);
   font-size: 12px;
   font-weight: 700;
+}
+
+.audio-record-button svg {
+  width: 18px;
+  height: 18px;
 }
 
 .audio-record-button:hover:not(:disabled) {

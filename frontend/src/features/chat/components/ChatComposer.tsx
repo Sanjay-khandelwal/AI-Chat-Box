@@ -332,17 +332,37 @@ export function ChatComposer() {
         <button
           className="audio-record-button"
           type="button"
+          aria-label={
+            isTranscribing
+              ? 'Transcribing audio'
+              : isStartingRecording
+                ? 'Starting audio recording'
+                : isRecording
+                  ? 'Stop recording'
+                  : 'Record audio'
+          }
           aria-pressed={isRecording}
           disabled={isSending || isLoading || !hasActiveConversation || isStartingRecording || isTranscribing}
           onClick={() => void handleRecordAudio()}
         >
-          {isTranscribing
-            ? 'Transcribing…'
-            : isStartingRecording
-              ? 'Starting…'
-              : isRecording
-                ? 'Stop recording'
-                : 'Record audio'}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            {isRecording ? (
+              <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />
+            ) : (
+              <>
+                <rect x="9" y="2" width="6" height="12" rx="3" />
+                <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" />
+              </>
+            )}
+          </svg>
         </button>
         <button className="send-button" type="submit" disabled={!message.trim() || isDisabled}>
           {isSending ? 'Thinking…' : 'Send'}
