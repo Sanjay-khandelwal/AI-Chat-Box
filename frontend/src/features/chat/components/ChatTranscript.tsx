@@ -54,7 +54,7 @@ export function ChatTranscript({ messages, isSending, statusMessage }: ChatTrans
         <div className="empty-icon" role="img" aria-label="AI assistant">
           <RobotAvatarIcon />
         </div>
-        <h2>What can I help with?</h2>
+        <h2>How can I help you today?</h2>
         <p>Ask a question, explore an idea, or get help with something you are working on.</p>
       </section>
     )

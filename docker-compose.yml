@@ -35,13 +35,14 @@ services:
       - -c
       - |
         set -eu
-        for voice in "$${PIPER_VOICE:-en_US-lessac-medium}" en_US-lessac-medium en_US-amy-medium en_US-ryan-medium; do
+        default_voice="$${PIPER_VOICE:-en_US-lessac-medium}"
+        for voice in "$${default_voice}" en_US-lessac-medium en_US-amy-medium en_US-ryan-medium en_US-hfc_female-medium en_US-hfc_male-medium; do
           if [ ! -s "/data/$${voice}.onnx" ] || [ ! -s "/data/$${voice}.onnx.json" ]; then
             python3 -m piper_tts.download_voices "$${voice}" --data-dir /data
           fi
         done
         exec python3 -m piper_tts.http_server \
-          -m "$${voice}" \
+          -m "$${default_voice}" \
           --host 0.0.0.0 \
           --port 5000 \
           --data-dir /data

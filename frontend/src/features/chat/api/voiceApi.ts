@@ -6,6 +6,7 @@ export interface VoiceOption {
   id: string
   name: string
   style: string
+  avatar: string
 }
 
 export interface VoiceOptionsResponse {
@@ -22,7 +23,8 @@ function isVoiceOptionsResponse(value: unknown): value is VoiceOptionsResponse {
         isRecord(voice) &&
         typeof voice.id === 'string' &&
         typeof voice.name === 'string' &&
-        typeof voice.style === 'string',
+        typeof voice.style === 'string' &&
+        typeof voice.avatar === 'string',
     ) &&
     typeof value.default_voice === 'string'
   )

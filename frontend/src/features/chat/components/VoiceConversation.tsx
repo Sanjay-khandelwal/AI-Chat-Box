@@ -110,6 +110,82 @@ function encodeWav(chunks: Int16Array[], sampleCount: number, sampleRate: number
   return new Blob([buffer], { type: 'audio/wav' })
 }
 
+function VoiceAvatar({ avatar, name }: { avatar: string; name: string }) {
+  const isAmy = avatar === 'amy'
+  const isRyan = avatar === 'ryan'
+  const isAva = avatar === 'ava'
+  const isEthan = avatar === 'ethan'
+  const isConfigured = avatar === 'configured'
+  const background = isAmy
+    ? '#f7dde6'
+    : isRyan
+      ? '#dbeaf5'
+      : isAva
+        ? '#f5dfc9'
+        : isEthan
+          ? '#d7e4f5'
+          : isConfigured
+            ? '#eee7f5'
+            : '#ddeee4'
+  const shirt = isAmy ? '#c96b82' : isRyan ? '#497da3' : isAva ? '#cc8a55' : isEthan ? '#5c759f' : isConfigured ? '#80689c' : '#4f8066'
+  const skin = isAmy ? '#efb99a' : isRyan ? '#a96f4f' : isAva ? '#edbe96' : isEthan ? '#b77b58' : isConfigured ? '#d0a17f' : '#d7ae88'
+  const hair = isAmy ? '#7a4a34' : isRyan ? '#241f1d' : isAva ? '#a66b3f' : isEthan ? '#3a302d' : isConfigured ? '#5a4b69' : '#8a5f3b'
+
+  return (
+    <span className="voice-avatar" data-avatar={avatar} style={{ background }} aria-hidden="true">
+      <svg viewBox="0 0 64 64" role="img" aria-label={`${name} voice sample`}>
+        <circle cx="32" cy="25" r="15" fill={skin} />
+        {isAmy ? (
+          <>
+            <path d="M15 28C14 14 21 6 32 6c12 0 19 9 17 22l-5 8V19H20v17z" fill={hair} />
+            <path d="M20 18c4-7 15-10 24-2-6 1-10 4-13 8-4-3-7-5-11-6z" fill="#9a6548" />
+            <circle cx="17" cy="36" r="2" fill="#d9a35c" />
+            <circle cx="47" cy="36" r="2" fill="#d9a35c" />
+          </>
+        ) : isRyan ? (
+          <>
+            <path d="M17 21C18 11 24 7 32 7c9 0 15 5 16 14-3-3-6-5-10-6-7-2-14 1-21 6z" fill={hair} />
+            <circle cx="20" cy="14" r="4" fill={hair} />
+            <circle cx="26" cy="10" r="4" fill={hair} />
+            <circle cx="33" cy="9" r="4" fill={hair} />
+            <circle cx="40" cy="11" r="4" fill={hair} />
+            <circle cx="45" cy="16" r="4" fill={hair} />
+            <path d="M21 35c2 8 7 12 11 12 5 0 10-4 12-12-3 3-7 5-12 5-5 0-9-2-11-5z" fill="#332824" />
+          </>
+        ) : isAva ? (
+          <>
+            <circle cx="32" cy="9" r="7" fill={hair} />
+            <path d="M15 27C15 13 22 7 32 7c11 0 18 8 17 21l-5 9V19H20v18z" fill={hair} />
+            <path d="M21 18c5-7 15-8 22-2-7 1-12 4-15 8-3-2-5-4-7-6z" fill="#be7d50" />
+            <circle cx="18" cy="34" r="2.2" fill="#d5a347" />
+            <circle cx="46" cy="34" r="2.2" fill="#d5a347" />
+          </>
+        ) : isEthan ? (
+          <>
+            <path d="M17 21C18 12 24 7 32 7c9 0 15 5 16 14-6-4-12-5-16-5-5 0-10 2-15 5z" fill={hair} />
+            <path d="M20 18c3-4 7-6 12-6 4 0 8 2 12 6-8-2-16-2-24 0z" fill="#514540" />
+            <path d="M22 35c2 7 6 11 10 11 5 0 9-4 11-11-3 3-7 4-11 4-4 0-7-1-10-4z" fill="#60473b" />
+          </>
+        ) : (
+          <>
+            <path d="M17 22C18 11 25 7 33 7c8 0 14 5 15 15-7-5-13-7-20-6-5 1-8 3-11 6z" fill={hair} />
+            <path d="M19 18c4-7 12-9 18-7-5 3-9 6-11 10z" fill="#b78255" />
+            <path d="M35 11c5 1 9 5 11 9-4-2-8-3-12-3z" fill="#6f4c35" />
+          </>
+        )}
+        <path d="M10 64c1-14 9-21 22-21s21 7 22 21z" fill={shirt} />
+        <circle cx="26" cy="26" r="1.4" fill="#2f3934" />
+        <circle cx="38" cy="26" r="1.4" fill="#2f3934" />
+        {isRyan ? (
+          <path d="M27 34c3 3 7 3 10 0" fill="none" stroke="#b67b69" strokeWidth="1.5" strokeLinecap="round" />
+        ) : (
+          <path d="M27 34c3 2 7 2 10 0" fill="none" stroke="#8d5d55" strokeWidth="1.5" strokeLinecap="round" />
+        )}
+      </svg>
+    </span>
+  )
+}
+
 export function VoiceConversation({ conversationId, disabled }: VoiceConversationProps) {
   const [status, setStatus] = useState<VoiceStatus>('idle')
   const [error, setError] = useState<string | null>(null)
@@ -695,29 +771,44 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
         </svg>
       </summary>
       <div className="voice-style-popover">
-        <label htmlFor="assistant-voice-select">Assistant voice</label>
-        <select
-          id="assistant-voice-select"
-          value={selectedVoiceId}
-          disabled={isActive || voiceOptions.length === 0}
-          onChange={(event) => {
-            const nextVoiceId = event.currentTarget.value
-            stopVoicePreview()
-            setSelectedVoiceId(nextVoiceId)
-            setVoiceSettingsError(null)
-            try {
-              window.localStorage.setItem('ai-chat-box-assistant-voice', nextVoiceId)
-            } catch {
-              setVoiceSettingsError('Voice choice could not be saved in this browser.')
-            }
-          }}
-        >
+        <div className="voice-style-heading">
+          <div>
+            <span className="voice-style-eyebrow">Choose a voice</span>
+            <strong>Assistant voice</strong>
+          </div>
+          <span className="voice-style-count">{voiceOptions.length} styles</span>
+        </div>
+        <div className="voice-option-list" role="radiogroup" aria-label="Assistant voice">
           {voiceOptions.map((voice) => (
-            <option key={voice.id} value={voice.id}>
-              {voice.name} — {voice.style}
-            </option>
+            <button
+              key={voice.id}
+              className={`voice-option-card${selectedVoiceId === voice.id ? ' voice-option-card-selected' : ''}`}
+              type="button"
+              role="radio"
+              aria-checked={selectedVoiceId === voice.id}
+              disabled={isActive}
+              onClick={() => {
+                stopVoicePreview()
+                setSelectedVoiceId(voice.id)
+                setVoiceSettingsError(null)
+                try {
+                  window.localStorage.setItem('ai-chat-box-assistant-voice', voice.id)
+                } catch {
+                  setVoiceSettingsError('Voice choice could not be saved in this browser.')
+                }
+              }}
+            >
+              <VoiceAvatar avatar={voice.avatar} name={voice.name} />
+              <span className="voice-option-copy">
+                <strong>{voice.name}</strong>
+                <span>{voice.style}</span>
+              </span>
+              <span className="voice-option-check" aria-hidden="true">
+                {selectedVoiceId === voice.id ? '✓' : ''}
+              </span>
+            </button>
           ))}
-        </select>
+        </div>
         <button
           className="voice-preview-button"
           type="button"
