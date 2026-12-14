@@ -90,6 +90,10 @@ export function previewVoice(voice: string): Promise<Blob> {
   return postBlob('/voice/preview', { voice }, 'audio/wav')
 }
 
+export function synthesizeVoiceText(text: string, voice: string): Promise<Blob> {
+  return postBlob('/voice/synthesize', { text, voice }, 'audio/wav')
+}
+
 export function connectVoiceSocket(
   conversationId: string,
   voice: string,

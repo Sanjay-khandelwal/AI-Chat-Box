@@ -10,8 +10,11 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -25,6 +28,44 @@ type Client struct {
 	voice      string
 	voices     map[string]struct{}
 	httpClient *http.Client
+}
+
+var (
+	codeFencePattern       = regexp.MustCompile("(?s)```[^\\n]*\\n.*?```")
+	markdownLinkPattern    = regexp.MustCompile(`!?\[([^\]]*)\]\([^)]*\)`)
+	markdownHeadingPattern = regexp.MustCompile(`(?m)^[ \t]*#{1,6}[ \t]*`)
+	markdownQuotePattern   = regexp.MustCompile(`(?m)^[ \t]*>[ \t]*`)
+	markdownListPattern    = regexp.MustCompile(`(?m)^[ \t]*(?:[-+*][ \t]+|\d+[.)][ \t]+)`)
+	horizontalRulePattern  = regexp.MustCompile(`(?m)^[ \t]*(?:[-*_]){3,}[ \t]*$`)
+	markdownSymbolPattern  = regexp.MustCompile("[*_~`#]")
+)
+
+func cleanSpeechText(text string) string {
+	text = strings.TrimSpace(text)
+	text = codeFencePattern.ReplaceAllString(text, " ")
+	text = markdownLinkPattern.ReplaceAllString(text, "$1")
+	text = markdownHeadingPattern.ReplaceAllString(text, "")
+	text = markdownQuotePattern.ReplaceAllString(text, "")
+	text = markdownListPattern.ReplaceAllString(text, "")
+	text = horizontalRulePattern.ReplaceAllString(text, " ")
+
+	var cleaned strings.Builder
+	for _, character := range text {
+		switch {
+		case unicode.IsLetter(character),
+			unicode.IsDigit(character),
+			unicode.IsSpace(character),
+			strings.ContainsRune(".,!?;:'\"()-", character):
+			cleaned.WriteRune(character)
+		}
+	}
+	text = markdownSymbolPattern.ReplaceAllString(cleaned.String(), "")
+	text = strings.Join(strings.Fields(text), " ")
+	text = strings.TrimSpace(text)
+	if !utf8.ValidString(text) {
+		return ""
+	}
+	return text
 }
 
 func NewClient(serverURL, voice string, timeout time.Duration, availableVoices ...string) (*Client, error) {
@@ -69,7 +110,7 @@ func (client *Client) Synthesize(ctx context.Context, text string) ([]byte, erro
 }
 
 func (client *Client) SynthesizeVoice(ctx context.Context, text, voice string) ([]byte, error) {
-	text = strings.TrimSpace(text)
+	text = cleanSpeechText(text)
 	if text == "" {
 		return nil, errors.New("speech text cannot be empty")
 	}

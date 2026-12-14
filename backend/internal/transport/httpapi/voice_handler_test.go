@@ -176,6 +176,41 @@ func TestVoiceHandlerRejectsUntrustedOrigin(t *testing.T) {
 	}
 }
 
+func TestVoiceHandlerSynthesizesTextResponse(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	synthesizer := &mockVoicePreviewSynthesizer{}
+	handler := NewVoiceHandler(
+		&mockVoiceProcessor{segments: make(chan audioSegment, 1)},
+		nil,
+		1024,
+		16_000,
+		[]string{"http://localhost"},
+		synthesizer,
+		applicationvoice.DefaultVoiceID,
+	)
+	router := gin.New()
+	router.POST("/voice/synthesize", func(c *gin.Context) {
+		c.Set(middleware.AuthenticatedUserIDKey, "user-1")
+		handler.Synthesize(c)
+	})
+	request := httptest.NewRequest(http.MethodPost, "/voice/synthesize", strings.NewReader(
+		`{"text":"Streaming text becomes audio.","voice":"en_US-amy-medium"}`,
+	))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK ||
+		response.Header().Get("Content-Type") != "audio/wav" ||
+		response.Body.String() != "wav preview" {
+		t.Fatalf("synthesis response = %d, %q, %q", response.Code, response.Header().Get("Content-Type"), response.Body)
+	}
+	if synthesizer.voice != "en_US-amy-medium" ||
+		synthesizer.text != "Streaming text becomes audio." {
+		t.Fatalf("synthesis = (%q, %q), want selected voice and text", synthesizer.text, synthesizer.voice)
+	}
+}
+
 func TestVoiceHandlerPreviewsSelectedVoice(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	synthesizer := &mockVoicePreviewSynthesizer{}

@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { ApiError, getErrorMessage } from '../../../shared/api/ApiError'
 import { transcribeAudio } from '../api/audioApi'
+import { synthesizeVoiceText } from '../api/voiceApi'
 import { VoiceConversation } from './VoiceConversation'
 import { useChatStore } from '../store/chatStore'
 
@@ -18,6 +19,8 @@ const supportedDocument = /\.(pdf|docx|txt|md|markdown)$/i
 
 export function ChatComposer() {
   const [message, setMessage] = useState('')
+  const [responseMode, setResponseMode] = useState<'text' | 'text_voice'>('text')
+  const [voiceResponseStatus, setVoiceResponseStatus] = useState<'idle' | 'speaking'>('idle')
   const [documents, setDocuments] = useState<File[]>([])
   const [documentError, setDocumentError] = useState<string | null>(null)
   const [showCommands, setShowCommands] = useState(false)
@@ -30,6 +33,12 @@ export function ChatComposer() {
   const recorderRef = useRef<MediaRecorder | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const recordingChunksRef = useRef<Blob[]>([])
+  const responseSpeechBufferRef = useRef('')
+  const responseAudioQueueRef = useRef<string[]>([])
+  const responseAudioUrlsRef = useRef<Set<string>>(new Set())
+  const responseAudioRef = useRef<HTMLAudioElement | null>(null)
+  const synthesisChainRef = useRef<Promise<void>>(Promise.resolve())
+  const responseSpeechEpochRef = useRef(0)
   const startingRecordingRef = useRef(false)
   const isMountedRef = useRef(false)
   const isSending = useChatStore((state) => state.isSending)
@@ -37,11 +46,23 @@ export function ChatComposer() {
   const hasActiveConversation = useChatStore((state) => state.activeConversation !== null)
   const activeConversationId = useChatStore((state) => state.activeConversation?.id ?? null)
   const isDisabled =
-    isSending || isLoading || !hasActiveConversation || isRecording || isStartingRecording || isTranscribing
+    isSending ||
+    isLoading ||
+    !hasActiveConversation ||
+    isRecording ||
+    isStartingRecording ||
+    isTranscribing ||
+    (responseMode === 'text_voice' && voiceResponseStatus === 'speaking')
   const sendMessage = useChatStore((state) => state.sendMessage)
 
   useEffect(() => {
     isMountedRef.current = true
+    try {
+      const savedMode = window.localStorage.getItem('ai-chat-box-response-mode')
+      if (savedMode === 'text_voice') setResponseMode('text_voice')
+    } catch {
+      // The mode will remain on its default text setting.
+    }
     return () => {
       isMountedRef.current = false
       if (recorderRef.current) {
@@ -53,6 +74,10 @@ export function ChatComposer() {
         }
       }
       streamRef.current?.getTracks().forEach((track) => track.stop())
+      responseAudioRef.current?.pause()
+      responseAudioRef.current = null
+      for (const url of responseAudioUrlsRef.current) URL.revokeObjectURL(url)
+      responseAudioUrlsRef.current.clear()
     }
   }, [])
 
@@ -66,6 +91,105 @@ export function ChatComposer() {
     messageInput.style.height = `${Math.min(messageInput.scrollHeight, maxMessageHeight)}px`
     messageInput.style.overflowY = messageInput.scrollHeight > maxMessageHeight ? 'auto' : 'hidden'
   }, [message])
+
+  function splitResponseSpeech(text: string, flush: boolean): string[] {
+    responseSpeechBufferRef.current += text
+    const complete: string[] = []
+    const punctuation = /[.!?।\n]/
+    let start = 0
+    for (let index = 0; index < responseSpeechBufferRef.current.length; index += 1) {
+      if (!punctuation.test(responseSpeechBufferRef.current[index])) continue
+      if (responseSpeechBufferRef.current[index] !== '\n') {
+        const next = responseSpeechBufferRef.current[index + 1]
+        if (next && !/\s/.test(next)) continue
+      }
+      const sentence = responseSpeechBufferRef.current.slice(start, index + 1).trim()
+      if (sentence) complete.push(sentence)
+      start = index + 1
+    }
+    responseSpeechBufferRef.current = responseSpeechBufferRef.current.slice(start)
+    if (flush) {
+      const remainder = responseSpeechBufferRef.current.trim()
+      if (remainder) complete.push(remainder)
+      responseSpeechBufferRef.current = ''
+    }
+    return complete
+  }
+
+  function playNextResponseAudio() {
+    const url = responseAudioQueueRef.current.shift()
+    if (!url) {
+      responseAudioRef.current = null
+      setVoiceResponseStatus('idle')
+      return
+    }
+    const audio = new Audio(url)
+    responseAudioRef.current = audio
+    setVoiceResponseStatus('speaking')
+    audio.onended = () => {
+      responseAudioUrlsRef.current.delete(url)
+      URL.revokeObjectURL(url)
+      if (responseAudioRef.current === audio) responseAudioRef.current = null
+      playNextResponseAudio()
+    }
+    audio.onerror = () => {
+      responseAudioUrlsRef.current.delete(url)
+      URL.revokeObjectURL(url)
+      if (responseAudioRef.current === audio) responseAudioRef.current = null
+      playNextResponseAudio()
+    }
+    void audio.play()
+  }
+
+  function enqueueResponseAudio(text: string) {
+    if (responseMode !== 'text_voice') return
+    setVoiceResponseStatus('speaking')
+    const epoch = responseSpeechEpochRef.current
+    let voice = 'en_US-lessac-medium'
+    try {
+      voice = window.localStorage.getItem('ai-chat-box-assistant-voice') || voice
+    } catch {
+      // Use the default configured voice.
+    }
+    synthesisChainRef.current = synthesisChainRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        if (!isMountedRef.current) return
+        if (epoch !== responseSpeechEpochRef.current) return
+        const blob = await synthesizeVoiceText(text, voice)
+        if (!isMountedRef.current) return
+        if (epoch !== responseSpeechEpochRef.current) return
+        const url = URL.createObjectURL(blob)
+        responseAudioUrlsRef.current.add(url)
+        responseAudioQueueRef.current.push(url)
+        if (!responseAudioRef.current) playNextResponseAudio()
+      })
+  }
+
+  function handleResponseChunk(chunk: string) {
+    for (const sentence of splitResponseSpeech(chunk, false)) enqueueResponseAudio(sentence)
+  }
+
+  function handleResponseComplete(_reply: string) {
+    for (const sentence of splitResponseSpeech('', true)) enqueueResponseAudio(sentence)
+  }
+
+  function cancelResponseVoice() {
+    responseSpeechEpochRef.current += 1
+    responseSpeechBufferRef.current = ''
+    responseAudioQueueRef.current = []
+
+    const audio = responseAudioRef.current
+    responseAudioRef.current = null
+    if (audio) {
+      audio.onended = null
+      audio.onerror = null
+      audio.pause()
+    }
+    for (const url of responseAudioUrlsRef.current) URL.revokeObjectURL(url)
+    responseAudioUrlsRef.current.clear()
+    setVoiceResponseStatus('idle')
+  }
 
   function handleDocumentChange(event: ChangeEvent<HTMLInputElement>) {
     const selected = Array.from(event.currentTarget.files ?? [])
@@ -102,7 +226,13 @@ export function ChatComposer() {
       return
     }
 
-    void sendMessage(message, documents)
+    void sendMessage(
+      message,
+      documents,
+      responseMode === 'text_voice'
+        ? { onChunk: handleResponseChunk, onComplete: handleResponseComplete }
+        : undefined,
+    )
     setMessage('')
     setShowCommands(false)
     setDocuments([])
@@ -137,7 +267,13 @@ export function ChatComposer() {
       }
 
       const prompt = [message.trim(), transcript].filter(Boolean).join('\n')
-      void sendMessage(prompt, documents)
+      void sendMessage(
+        prompt,
+        documents,
+        responseMode === 'text_voice'
+          ? { onChunk: handleResponseChunk, onComplete: handleResponseComplete }
+          : undefined,
+      )
       setMessage('')
       setDocuments([])
       setDocumentError(null)
@@ -330,6 +466,43 @@ export function ChatComposer() {
             ? 'Selected documents stay attached for follow-up questions'
             : 'Press Enter to send · Shift + Enter for a new line'}
         </span>
+        <label className="response-mode-picker">
+          <span>Response mode</span>
+          <select
+            value={responseMode}
+            disabled={isSending || voiceResponseStatus === 'speaking'}
+            onChange={(event) => {
+              const nextMode = event.target.value === 'text_voice' ? 'text_voice' : 'text'
+              setResponseMode(nextMode)
+              try {
+                window.localStorage.setItem('ai-chat-box-response-mode', nextMode)
+              } catch {
+                // The selected mode still applies for this session.
+              }
+            }}
+          >
+            <option value="text">Text</option>
+            <option value="text_voice">Text + Voice</option>
+          </select>
+        </label>
+        {responseMode === 'text_voice' && voiceResponseStatus === 'speaking' && (
+          <div className="response-mode-status" role="status" aria-live="polite">
+            <span className="speaking-animation" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span>Speaking</span>
+            <button
+              className="cancel-response-voice"
+              type="button"
+              aria-label="Cancel assistant voice"
+              onClick={cancelResponseVoice}
+            >
+              Cancel
+            </button>
+          </div>
+        )}
         <div className="composer-actions">
           <VoiceConversation
             conversationId={activeConversationId}

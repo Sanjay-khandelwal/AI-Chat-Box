@@ -215,6 +215,7 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
   const responseEpochRef = useRef(0)
   const mountedRef = useRef(false)
   const stopRequestedRef = useRef(false)
+  const acceptingSpeechRef = useRef(true)
 
   useEffect(() => {
     mountedRef.current = true
@@ -320,7 +321,10 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
       playbackRef.current = null
       setIsPlaying(false)
       setHasPlayback(false)
-      if (socketRef.current) setStatus('listening')
+      if (socketRef.current) {
+        acceptingSpeechRef.current = true
+        setStatus('listening')
+      }
       return
     }
 
@@ -345,7 +349,10 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
         playNextAudio()
       } else {
         setHasPlayback(false)
-        if (socketRef.current) setStatus('listening')
+        if (socketRef.current) {
+          acceptingSpeechRef.current = true
+          setStatus('listening')
+        }
       }
     }
     playback.onerror = () => {
@@ -417,6 +424,7 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
     }
     try {
       sendVoiceAudio(socket, wav)
+      acceptingSpeechRef.current = false
       setStatus('transcribing')
     } catch (sendError) {
       setError(sendError instanceof Error ? sendError.message : 'Could not send the audio segment.')
@@ -448,6 +456,7 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
       const level = 0.25 + Math.min(0.75, rms * 13.5)
       visualizerRef.current?.style.setProperty('--voice-level', level.toFixed(2))
       visualizerRef.current?.style.setProperty('--orb-scale', (1 + level * 0.12).toFixed(2))
+      if (!acceptingSpeechRef.current) return
       const samples = resample(input, context.sampleRate, sampleRateRef.current)
       const activity = activityRef.current
       const now = performance.now()
@@ -528,13 +537,27 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
         }
         return
       case 'processing_status':
-        if (message.status === 'transcribing') setStatus('transcribing')
-        if (message.status === 'generating_response') setStatus('thinking')
-        if (message.status === 'generating_audio') setStatus('generating_audio')
+        if (message.status === 'transcribing') {
+          acceptingSpeechRef.current = false
+          setStatus('transcribing')
+        }
+        if (message.status === 'generating_response') {
+          acceptingSpeechRef.current = false
+          setStatus('thinking')
+        }
+        if (message.status === 'generating_audio') {
+          acceptingSpeechRef.current = false
+          setStatus('generating_audio')
+        }
         if (message.status === 'complete') {
-          setStatus(playbackRef.current && !playbackRef.current.paused ? 'speaking' : 'listening')
+          const isPlaybackActive =
+            playbackRef.current !== null ||
+            playbackQueueRef.current.length > 0
+          acceptingSpeechRef.current = !isPlaybackActive
+          setStatus(isPlaybackActive ? 'speaking' : 'listening')
         }
         if (message.status === 'interrupted') {
+          acceptingSpeechRef.current = true
           if (activeConversationId) {
             useChatStore.getState().finishVoiceTurn(activeConversationId, true)
           }
@@ -559,6 +582,7 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
         }
         return
       case 'error':
+        acceptingSpeechRef.current = true
         if (activeConversationId) {
           useChatStore.getState().finishVoiceTurn(activeConversationId, true)
         }
@@ -647,6 +671,7 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
       }
       socketRef.current = socket
       startCapture(stream)
+      acceptingSpeechRef.current = true
       setStatus('listening')
     } catch (startError) {
       stopCapture()

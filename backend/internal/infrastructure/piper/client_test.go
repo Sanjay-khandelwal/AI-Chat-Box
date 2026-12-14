@@ -44,6 +44,15 @@ func TestSynthesizeUsesDocumentedHTTPRequestAndReturnsWAV(t *testing.T) {
 	}
 }
 
+func TestCleanSpeechTextRemovesMarkdownAndSymbols(t *testing.T) {
+	input := "## **Hello**, [details](https://example.com)\n- First item\n```go\nfmt.Println(\"secret\")\n```"
+	got := cleanSpeechText(input)
+	want := "Hello, details First item"
+	if got != want {
+		t.Fatalf("cleanSpeechText() = %q, want %q", got, want)
+	}
+}
+
 func TestSynthesizeVoiceRejectsUnconfiguredVoice(t *testing.T) {
 	client, err := NewClient("http://127.0.0.1:5111", "en_US-lessac-medium", 0)
 	if err != nil {

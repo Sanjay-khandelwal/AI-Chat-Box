@@ -33,6 +33,26 @@ func (access fakeGoogleSheetsMCPAccess) Get(
 	return access.configuration, nil
 }
 
+func TestPreparePromptKeepsLatestUserLanguage(t *testing.T) {
+	service := &service{systemPrompt: "Be helpful."}
+	prompt, _, err := service.preparePrompt(context.Background(), "", "", llm.Prompt{
+		Text: "Explain this in English.",
+	}, nil)
+	if err != nil {
+		t.Fatalf("preparePrompt() error = %v", err)
+	}
+
+	for _, guidance := range []string{
+		"## Response Language",
+		"latest user message",
+		"Do not switch languages",
+	} {
+		if !strings.Contains(prompt.SystemInstruction, guidance) {
+			t.Errorf("response-language guidance %q was not added", guidance)
+		}
+	}
+}
+
 func TestPreparePromptEnablesToolsOnlyForConnectedUser(t *testing.T) {
 	service := &service{
 		systemPrompt: "Be helpful.",

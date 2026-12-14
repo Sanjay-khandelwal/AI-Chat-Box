@@ -13,7 +13,8 @@ func TestAddDocumentContextRequestsNaturalAnswersAndFocusedCitations(t *testing.
 	})
 
 	for _, expected := range []string{
-		"Answer naturally in the same language as the question.",
+		"Answer in the language of the Question",
+		"do not switch to the language of an excerpt",
 		"cite the matching source ID exactly in square brackets",
 		"on the relevant claim",
 		"do not add a citation to every sentence",

@@ -473,6 +473,11 @@ func (service *service) preparePrompt(
 		}
 	}
 
+	prompt.SystemInstruction += "\n\n## Response Language\n" +
+		"Determine the answer language primarily from the latest user message. Reply in that language unless the latest message explicitly asks for another language. " +
+		"Do not switch languages because retrieved documents, source text, earlier conversation turns, or interface text use another language. " +
+		"If the latest message mixes languages, follow its dominant language or any explicit language request."
+
 	var sources []llm.Source
 	if len(uploads) > 0 || userID != "" {
 		if ragDebugEnabled() {

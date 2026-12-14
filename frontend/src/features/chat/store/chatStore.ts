@@ -71,7 +71,14 @@ interface ChatState {
   startConversation: () => Promise<void>
   selectConversation: (conversationId: string) => Promise<void>
   deleteConversation: (conversationId: string) => Promise<void>
-  sendMessage: (message: string, documents: File[]) => Promise<void>
+  sendMessage: (
+    message: string,
+    documents: File[],
+    options?: {
+      onChunk?: (text: string) => void
+      onComplete?: (reply: string) => void
+    },
+  ) => Promise<void>
   startVoiceTurn: (conversationId: string, transcript: string) => void
   appendVoiceResponseChunk: (conversationId: string, text: string) => void
   finishVoiceTurn: (conversationId: string, incomplete?: boolean, references?: ChatReference[]) => void
@@ -218,7 +225,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
         set({ isLoading: false })
       }
     },
-    sendMessage: async (message, documents) => {
+    sendMessage: async (message, documents, options) => {
       const trimmedMessage = message.trim()
       const state = get()
       const conversation = state.activeConversation
@@ -258,6 +265,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
       try {
         const response = await streamChatMessage(conversation.id, trimmedMessage, documents, {
           onChunk: (chunk) => {
+            options?.onChunk?.(chunk)
             set((current) => {
               if (
                 current.streamingConversationId !== conversation.id ||
@@ -283,6 +291,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
           content: response.reply,
           references: response.references,
         }
+        options?.onComplete?.(response.reply)
         set((current) => {
           const active = current.activeConversation
           if (!active || active.id !== conversation.id) {

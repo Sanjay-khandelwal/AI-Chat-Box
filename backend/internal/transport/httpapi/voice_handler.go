@@ -150,6 +150,44 @@ func (handler *VoiceHandler) Preview(c *gin.Context) {
 	c.Data(http.StatusOK, "audio/wav", audio)
 }
 
+func (handler *VoiceHandler) Synthesize(c *gin.Context) {
+	if _, ok := middleware.AuthenticatedUserID(c); !ok {
+		writeError(c, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if handler.synthesizer == nil {
+		writeError(c, http.StatusServiceUnavailable, "voice synthesis is unavailable")
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	var request struct {
+		Text  string `json:"text"`
+		Voice string `json:"voice"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		writeError(c, http.StatusBadRequest, "provide valid text and voice selection")
+		return
+	}
+	request.Text = strings.TrimSpace(request.Text)
+	request.Voice = strings.TrimSpace(request.Voice)
+	if request.Text == "" {
+		writeError(c, http.StatusBadRequest, "text cannot be empty")
+		return
+	}
+	if !applicationvoice.IsAvailableVoice(handler.voices, request.Voice) {
+		writeError(c, http.StatusBadRequest, "the selected voice is not available")
+		return
+	}
+	audio, err := handler.synthesizer.SynthesizeVoice(c.Request.Context(), request.Text, request.Voice)
+	if err != nil {
+		handler.logger.Error("synthesize text response", "error", err)
+		writeError(c, http.StatusBadGateway, "could not synthesize the response")
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Data(http.StatusOK, "audio/wav", audio)
+}
+
 func (handler *VoiceHandler) WebSocket(c *gin.Context) {
 	select {
 	case handler.slots <- struct{}{}:
@@ -270,7 +308,7 @@ func (handler *VoiceHandler) WebSocket(c *gin.Context) {
 
 	completed := make(chan error, 1)
 	var cancelProcessing context.CancelFunc
-	var pendingSegment *audioSegment
+	processingActive := false
 	var expectedFilename string
 	stopping := false
 	pingTicker := time.NewTicker(voicePingInterval)
@@ -278,6 +316,7 @@ func (handler *VoiceHandler) WebSocket(c *gin.Context) {
 	startProcessing := func(segment audioSegment) {
 		processContext, cancel := context.WithCancel(sessionContext)
 		cancelProcessing = cancel
+		processingActive = true
 		go func() {
 			err := handler.processor.ProcessAudio(
 				processContext,
@@ -295,7 +334,7 @@ func (handler *VoiceHandler) WebSocket(c *gin.Context) {
 	for {
 		select {
 		case <-sessionContext.Done():
-			if cancelProcessing != nil {
+			if processingActive {
 				cancelProcessing()
 			}
 			return
@@ -308,12 +347,13 @@ func (handler *VoiceHandler) WebSocket(c *gin.Context) {
 			)
 			writeMu.Unlock()
 			if err != nil {
-				if cancelProcessing != nil {
+				if processingActive {
 					cancelProcessing()
 				}
 				return
 			}
 		case processErr := <-completed:
+			processingActive = false
 			if cancelProcessing != nil {
 				cancelProcessing()
 				cancelProcessing = nil
@@ -335,12 +375,6 @@ func (handler *VoiceHandler) WebSocket(c *gin.Context) {
 					Type: "error",
 					Text: "Voice processing failed. Try again.",
 				})
-			}
-			if pendingSegment != nil {
-				segment := *pendingSegment
-				pendingSegment = nil
-				startProcessing(segment)
-				continue
 			}
 			if stopping {
 				_ = writeEvent(applicationvoice.Event{Type: "session_ended"})
@@ -366,6 +400,10 @@ func (handler *VoiceHandler) WebSocket(c *gin.Context) {
 						handler.closeWithPolicyError(connection, "invalid audio_chunk header")
 						return
 					}
+					if processingActive {
+						expectedFilename = command.Filename
+						continue
+					}
 					expectedFilename = command.Filename
 				case "interrupt":
 					if cancelProcessing != nil {
@@ -373,7 +411,7 @@ func (handler *VoiceHandler) WebSocket(c *gin.Context) {
 					}
 				case "session_ended":
 					stopping = true
-					if cancelProcessing == nil && pendingSegment == nil {
+					if !processingActive {
 						_ = writeEvent(applicationvoice.Event{Type: "session_ended"})
 						return
 					}
@@ -396,9 +434,7 @@ func (handler *VoiceHandler) WebSocket(c *gin.Context) {
 					data:     append([]byte(nil), incomingMessage.data...),
 				}
 				expectedFilename = ""
-				if cancelProcessing != nil {
-					cancelProcessing()
-					pendingSegment = &segment
+				if processingActive {
 					continue
 				}
 				startProcessing(segment)
