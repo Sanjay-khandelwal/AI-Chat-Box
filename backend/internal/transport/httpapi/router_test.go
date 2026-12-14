@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	applicationvoice "ai-chat-box/internal/application/voice"
 	"github.com/gin-gonic/gin"
 )
 
@@ -17,6 +18,8 @@ func TestRouterRegistersSystemPromptSettingsEndpoints(t *testing.T) {
 		1024,
 		16_000,
 		[]string{"http://localhost:5173"},
+		&mockVoicePreviewSynthesizer{},
+		applicationvoice.DefaultVoiceID,
 	)
 	router := NewRouter(
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
@@ -43,6 +46,8 @@ func TestRouterRegistersSystemPromptSettingsEndpoints(t *testing.T) {
 		"GET /settings/mcp-access",
 		"POST /settings/mcp-access/token",
 		"DELETE /settings/mcp-access/token",
+		"GET /voice/options",
+		"POST /voice/preview",
 		"POST /executions",
 		"POST /audio/transcriptions",
 		"GET /voice/ws",

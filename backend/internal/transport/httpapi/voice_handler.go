@@ -27,16 +27,23 @@ const (
 )
 
 type voiceProcessor interface {
-	ProcessAudio(context.Context, string, string, string, []byte, applicationvoice.SendEvent) error
+	ProcessAudio(context.Context, string, string, string, string, []byte, applicationvoice.SendEvent) error
+}
+
+type voicePreviewSynthesizer interface {
+	SynthesizeVoice(context.Context, string, string) ([]byte, error)
 }
 
 type VoiceHandler struct {
-	processor  voiceProcessor
-	logger     *slog.Logger
-	maxAudio   int64
-	sampleRate int
-	origins    map[string]struct{}
-	slots      chan struct{}
+	processor    voiceProcessor
+	synthesizer  voicePreviewSynthesizer
+	logger       *slog.Logger
+	defaultVoice string
+	voices       []applicationvoice.VoiceOption
+	maxAudio     int64
+	sampleRate   int
+	origins      map[string]struct{}
+	slots        chan struct{}
 }
 
 func NewVoiceHandler(
@@ -45,6 +52,8 @@ func NewVoiceHandler(
 	maxAudio int64,
 	sampleRate int,
 	allowedOrigins []string,
+	synthesizer voicePreviewSynthesizer,
+	defaultVoice string,
 ) *VoiceHandler {
 	origins := make(map[string]struct{}, len(allowedOrigins))
 	for _, origin := range allowedOrigins {
@@ -54,12 +63,15 @@ func NewVoiceHandler(
 		}
 	}
 	return &VoiceHandler{
-		processor:  processor,
-		logger:     logger,
-		maxAudio:   maxAudio,
-		sampleRate: sampleRate,
-		origins:    origins,
-		slots:      make(chan struct{}, maxVoiceSessions),
+		processor:    processor,
+		synthesizer:  synthesizer,
+		logger:       logger,
+		defaultVoice: defaultVoice,
+		voices:       applicationvoice.AvailableVoices(defaultVoice),
+		maxAudio:     maxAudio,
+		sampleRate:   sampleRate,
+		origins:      origins,
+		slots:        make(chan struct{}, maxVoiceSessions),
 	}
 }
 
@@ -67,6 +79,7 @@ type voiceClientMessage struct {
 	Type           string `json:"type"`
 	ConversationID string `json:"conversation_id"`
 	Filename       string `json:"filename"`
+	Voice          string `json:"voice"`
 }
 
 type voiceServerMessage struct {
@@ -91,8 +104,50 @@ type inboundVoiceMessage struct {
 }
 
 type audioSegment struct {
+	voice    string
 	filename string
 	data     []byte
+}
+
+const voicePreviewText = "Hello! I'm ready to help. What would you like to explore today?"
+
+func (handler *VoiceHandler) Options(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{
+		"voices":        handler.voices,
+		"default_voice": handler.defaultVoice,
+	})
+}
+
+func (handler *VoiceHandler) Preview(c *gin.Context) {
+	if _, ok := middleware.AuthenticatedUserID(c); !ok {
+		writeError(c, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if handler.synthesizer == nil {
+		writeError(c, http.StatusServiceUnavailable, "voice previews are unavailable")
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
+	var request struct {
+		Voice string `json:"voice"`
+	}
+	if err := c.ShouldBindJSON(&request); err != nil {
+		writeError(c, http.StatusBadRequest, "provide a valid voice selection")
+		return
+	}
+	request.Voice = strings.TrimSpace(request.Voice)
+	if !applicationvoice.IsAvailableVoice(handler.voices, request.Voice) {
+		writeError(c, http.StatusBadRequest, "the selected voice is not available")
+		return
+	}
+	audio, err := handler.synthesizer.SynthesizeVoice(c.Request.Context(), voicePreviewText, request.Voice)
+	if err != nil {
+		handler.logger.Error("synthesize voice preview", "error", err)
+		writeError(c, http.StatusBadGateway, "could not play this voice preview")
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.Data(http.StatusOK, "audio/wav", audio)
 }
 
 func (handler *VoiceHandler) WebSocket(c *gin.Context) {
@@ -140,6 +195,14 @@ func (handler *VoiceHandler) WebSocket(c *gin.Context) {
 		return
 	}
 	conversationID := strings.TrimSpace(startMessage.ConversationID)
+	voice := strings.TrimSpace(startMessage.Voice)
+	if voice == "" {
+		voice = handler.defaultVoice
+	}
+	if !applicationvoice.IsAvailableVoice(handler.voices, voice) {
+		handler.closeWithPolicyError(connection, "select an available assistant voice")
+		return
+	}
 	_ = connection.SetReadDeadline(time.Now().Add(voicePongTimeout))
 	connection.SetPongHandler(func(string) error {
 		return connection.SetReadDeadline(time.Now().Add(voicePongTimeout))
@@ -220,6 +283,7 @@ func (handler *VoiceHandler) WebSocket(c *gin.Context) {
 				processContext,
 				userID,
 				conversationID,
+				segment.voice,
 				segment.filename,
 				segment.data,
 				writeEvent,
@@ -327,6 +391,7 @@ func (handler *VoiceHandler) WebSocket(c *gin.Context) {
 					return
 				}
 				segment := audioSegment{
+					voice:    voice,
 					filename: expectedFilename,
 					data:     append([]byte(nil), incomingMessage.data...),
 				}

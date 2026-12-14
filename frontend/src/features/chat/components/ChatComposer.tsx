@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { ApiError, getErrorMessage } from '../../../shared/api/ApiError'
 import { transcribeAudio } from '../api/audioApi'
+import { VoiceConversation } from './VoiceConversation'
 import { useChatStore } from '../store/chatStore'
 
 const maxDocuments = 4
@@ -329,45 +330,51 @@ export function ChatComposer() {
             ? 'Selected documents stay attached for follow-up questions'
             : 'Press Enter to send · Shift + Enter for a new line'}
         </span>
-        <button
-          className="audio-record-button"
-          type="button"
-          aria-label={
-            isTranscribing
-              ? 'Transcribing audio'
-              : isStartingRecording
-                ? 'Starting audio recording'
-                : isRecording
-                  ? 'Stop recording'
-                  : 'Record audio'
-          }
-          aria-pressed={isRecording}
-          disabled={isSending || isLoading || !hasActiveConversation || isStartingRecording || isTranscribing}
-          onClick={() => void handleRecordAudio()}
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+        <div className="composer-actions">
+          <VoiceConversation
+            conversationId={activeConversationId}
+            disabled={isDisabled}
+          />
+          <button
+            className="audio-record-button"
+            type="button"
+            aria-label={
+              isTranscribing
+                ? 'Transcribing audio'
+                : isStartingRecording
+                  ? 'Starting audio recording'
+                  : isRecording
+                    ? 'Stop recording'
+                    : 'Record audio'
+            }
+            aria-pressed={isRecording}
+            disabled={isSending || isLoading || !hasActiveConversation || isStartingRecording || isTranscribing}
+            onClick={() => void handleRecordAudio()}
           >
-            {isRecording ? (
-              <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />
-            ) : (
-              <>
-                <rect x="9" y="2" width="6" height="12" rx="3" />
-                <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" />
-              </>
-            )}
-          </svg>
-        </button>
-        <button className="send-button" type="submit" disabled={!message.trim() || isDisabled}>
-          {isSending ? 'Thinking…' : 'Send'}
-          <span aria-hidden="true">↑</span>
-        </button>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {isRecording ? (
+                <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />
+              ) : (
+                <>
+                  <rect x="9" y="2" width="6" height="12" rx="3" />
+                  <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" />
+                </>
+              )}
+            </svg>
+          </button>
+          <button className="send-button" type="submit" disabled={!message.trim() || isDisabled}>
+            {isSending ? 'Thinking…' : 'Send'}
+            <span aria-hidden="true">↑</span>
+          </button>
+        </div>
       </div>
     </form>
   )

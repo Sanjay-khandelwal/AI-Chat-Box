@@ -23,10 +23,11 @@ const (
 type Client struct {
 	endpoint   string
 	voice      string
+	voices     map[string]struct{}
 	httpClient *http.Client
 }
 
-func NewClient(serverURL, voice string, timeout time.Duration) (*Client, error) {
+func NewClient(serverURL, voice string, timeout time.Duration, availableVoices ...string) (*Client, error) {
 	serverURL = strings.TrimSpace(serverURL)
 	parsedURL, err := url.Parse(serverURL)
 	if err != nil ||
@@ -41,6 +42,14 @@ func NewClient(serverURL, voice string, timeout time.Duration) (*Client, error) 
 	if voice == "" || strings.ContainsAny(voice, "\r\n/\\") {
 		return nil, errors.New("Piper voice must be a voice name")
 	}
+	voices := map[string]struct{}{voice: {}}
+	for _, availableVoice := range availableVoices {
+		availableVoice = strings.TrimSpace(availableVoice)
+		if availableVoice == "" || strings.ContainsAny(availableVoice, "\r\n/\\") {
+			return nil, errors.New("Piper voice must be a voice name")
+		}
+		voices[availableVoice] = struct{}{}
+	}
 	if timeout <= 0 {
 		timeout = defaultRequestTimeout
 	}
@@ -48,6 +57,7 @@ func NewClient(serverURL, voice string, timeout time.Duration) (*Client, error) 
 	return &Client{
 		endpoint: strings.TrimRight(serverURL, "/") + "/synthesize",
 		voice:    voice,
+		voices:   voices,
 		httpClient: &http.Client{
 			Timeout: timeout,
 		},
@@ -55,6 +65,10 @@ func NewClient(serverURL, voice string, timeout time.Duration) (*Client, error) 
 }
 
 func (client *Client) Synthesize(ctx context.Context, text string) ([]byte, error) {
+	return client.SynthesizeVoice(ctx, text, client.voice)
+}
+
+func (client *Client) SynthesizeVoice(ctx context.Context, text, voice string) ([]byte, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return nil, errors.New("speech text cannot be empty")
@@ -62,11 +76,14 @@ func (client *Client) Synthesize(ctx context.Context, text string) ([]byte, erro
 	if len(text) > maximumTextBytes {
 		return nil, fmt.Errorf("speech text exceeds the %d-byte limit", maximumTextBytes)
 	}
+	if _, ok := client.voices[voice]; !ok {
+		return nil, fmt.Errorf("Piper voice %q is not available", voice)
+	}
 
 	body, err := json.Marshal(struct {
 		Text  string `json:"text"`
 		Voice string `json:"voice"`
-	}{Text: text, Voice: client.voice})
+	}{Text: text, Voice: voice})
 	if err != nil {
 		return nil, fmt.Errorf("encode Piper request: %w", err)
 	}

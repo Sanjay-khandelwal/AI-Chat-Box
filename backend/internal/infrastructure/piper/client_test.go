@@ -23,7 +23,7 @@ func TestSynthesizeUsesDocumentedHTTPRequestAndReturnsWAV(t *testing.T) {
 		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
 			t.Errorf("decode JSON request: %v", err)
 		}
-		if payload.Text != "Hello from Piper." || payload.Voice != "en_US-lessac-medium" {
+		if payload.Text != "Hello from Piper." || payload.Voice != "en_US-amy-medium" {
 			t.Errorf("request payload = %+v, want requested text and voice", payload)
 		}
 		writer.Header().Set("Content-Type", "audio/wav")
@@ -31,16 +31,26 @@ func TestSynthesizeUsesDocumentedHTTPRequestAndReturnsWAV(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := NewClient(server.URL, "en_US-lessac-medium", 0)
+	client, err := NewClient(server.URL, "en_US-lessac-medium", 0, "en_US-amy-medium")
 	if err != nil {
 		t.Fatalf("NewClient() error = %v", err)
 	}
-	audio, err := client.Synthesize(context.Background(), "Hello from Piper.")
+	audio, err := client.SynthesizeVoice(context.Background(), "Hello from Piper.", "en_US-amy-medium")
 	if err != nil {
 		t.Fatalf("Synthesize() error = %v", err)
 	}
 	if string(audio) != "wav data" {
 		t.Errorf("audio = %q, want WAV response", audio)
+	}
+}
+
+func TestSynthesizeVoiceRejectsUnconfiguredVoice(t *testing.T) {
+	client, err := NewClient("http://127.0.0.1:5111", "en_US-lessac-medium", 0)
+	if err != nil {
+		t.Fatalf("NewClient() error = %v", err)
+	}
+	if _, err := client.SynthesizeVoice(context.Background(), "hello", "en_US-amy-medium"); err == nil {
+		t.Fatal("SynthesizeVoice() accepted an unconfigured voice")
 	}
 }
 

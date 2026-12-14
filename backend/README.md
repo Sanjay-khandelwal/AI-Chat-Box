@@ -165,10 +165,14 @@ Piper's official HTTP API is provided by `piper-tts[http]`, with
 `POST /synthesize` accepting JSON such as `{"text":"Hello."}` and returning a
 WAV file. Compose builds a local image from that official package because the
 documented `rhasspy/wyoming-piper` image uses the Wyoming protocol rather than
-the HTTP API. The configured Piper voice is downloaded only when missing and
-persists in `piper-models`; change `PIPER_VOICE` in `backend/.env` to a voice
-listed in Piper's official voice catalog (use the root `.env` for Compose).
-Piper runs with its CPU runtime.
+the HTTP API. Compose downloads the Lessac, Amy, and Ryan English voice presets on startup
+and stores them in the `piper-models` volume. In the chat composer, open the
+voice settings control to choose a voice and play a preview; the choice is
+saved in the browser and used for subsequent voice sessions. The authenticated
+API exposes `GET /voice/options` and `POST /voice/preview`; live sessions send
+the selected voice in the initial WebSocket message. `PIPER_VOICE` still sets
+the default voice and may be changed to another voice from Piper's official
+catalog (use the root `.env` for Compose). Piper runs with its CPU runtime.
 
 For backend development outside Compose, `WHISPER_URL` defaults to
 `http://127.0.0.1:8081` and `TTS_URL` to `http://127.0.0.1:5111`. Compose

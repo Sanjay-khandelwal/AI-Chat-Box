@@ -55,10 +55,16 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("configure local Whisper client: %w", err)
 	}
+	voiceOptions := applicationvoice.AvailableVoices(cfg.Voice.PiperVoice)
+	availableVoiceIDs := make([]string, len(voiceOptions))
+	for index, voiceOption := range voiceOptions {
+		availableVoiceIDs[index] = voiceOption.ID
+	}
 	piperClient, err := infrastructurepiper.NewClient(
 		cfg.Voice.TTSURL,
 		cfg.Voice.PiperVoice,
 		0,
+		availableVoiceIDs...,
 	)
 	if err != nil {
 		return fmt.Errorf("configure local Piper client: %w", err)
@@ -176,6 +182,8 @@ func run() error {
 		cfg.Voice.AudioMaxSize,
 		cfg.Voice.AudioSampleRate,
 		cfg.CORSAllowedOrigins,
+		piperClient,
+		cfg.Voice.PiperVoice,
 	)
 	conversationHandler := httpapi.NewConversationHandler(conversationService, chatService, logger)
 	usageHandler := httpapi.NewUsageHandler(usageService, logger)

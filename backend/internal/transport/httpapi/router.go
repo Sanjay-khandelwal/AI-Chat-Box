@@ -49,6 +49,8 @@ func NewRouter(
 	authenticated.POST("/audio/transcriptions", audioHandler.Transcribe)
 	if len(voiceHandlers) > 0 && voiceHandlers[0] != nil {
 		authenticated.GET("/voice/ws", voiceHandlers[0].WebSocket)
+		authenticated.GET("/voice/options", voiceHandlers[0].Options)
+		authenticated.POST("/voice/preview", voiceHandlers[0].Preview)
 	}
 	authenticated.GET("/conversations", conversationHandler.List)
 	authenticated.POST("/conversations", conversationHandler.Create)

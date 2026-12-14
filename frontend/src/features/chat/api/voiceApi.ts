@@ -1,4 +1,32 @@
+import { getJson, postBlob } from '../../../shared/api/apiClient'
+
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
+
+export interface VoiceOption {
+  id: string
+  name: string
+  style: string
+}
+
+export interface VoiceOptionsResponse {
+  voices: VoiceOption[]
+  default_voice: string
+}
+
+function isVoiceOptionsResponse(value: unknown): value is VoiceOptionsResponse {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.voices) &&
+    value.voices.every(
+      (voice) =>
+        isRecord(voice) &&
+        typeof voice.id === 'string' &&
+        typeof voice.name === 'string' &&
+        typeof voice.style === 'string',
+    ) &&
+    typeof value.default_voice === 'string'
+  )
+}
 
 export interface VoiceServerMessage {
   type: string
@@ -52,8 +80,17 @@ function parseVoiceMessage(data: string): VoiceServerMessage {
   return message
 }
 
+export function getVoiceOptions(): Promise<VoiceOptionsResponse> {
+  return getJson('/voice/options', isVoiceOptionsResponse)
+}
+
+export function previewVoice(voice: string): Promise<Blob> {
+  return postBlob('/voice/preview', { voice }, 'audio/wav')
+}
+
 export function connectVoiceSocket(
   conversationId: string,
+  voice: string,
   onMessage: (message: VoiceServerMessage) => void,
   onClose: () => void,
 ): Promise<WebSocket> {
@@ -70,7 +107,7 @@ export function connectVoiceSocket(
     }, 15_000)
 
     socket.addEventListener('open', () => {
-      socket.send(JSON.stringify({ type: 'session_started', conversation_id: conversationId }))
+        socket.send(JSON.stringify({ type: 'session_started', conversation_id: conversationId, voice }))
     })
     socket.addEventListener('message', (event) => {
       if (typeof event.data !== 'string') {

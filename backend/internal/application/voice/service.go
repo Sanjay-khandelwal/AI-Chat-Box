@@ -17,8 +17,8 @@ type Transcriber interface {
 	Transcribe(context.Context, string, []byte) (string, error)
 }
 
-type Synthesizer interface {
-	Synthesize(context.Context, string) ([]byte, error)
+type VoiceSynthesizer interface {
+	SynthesizeVoice(context.Context, string, string) ([]byte, error)
 }
 
 type Chat interface {
@@ -49,14 +49,14 @@ type SendEvent func(Event) error
 type Service struct {
 	transcriber Transcriber
 	chat        Chat
-	synthesizer Synthesizer
+	synthesizer VoiceSynthesizer
 	maxAudio    int64
 }
 
 func NewService(
 	transcriber Transcriber,
 	chatService Chat,
-	synthesizer Synthesizer,
+	synthesizer VoiceSynthesizer,
 	maxAudio int64,
 ) *Service {
 	return &Service{
@@ -71,6 +71,7 @@ func (service *Service) ProcessAudio(
 	ctx context.Context,
 	userID string,
 	conversationID string,
+	voice string,
 	filename string,
 	audio []byte,
 	send SendEvent,
@@ -110,7 +111,7 @@ func (service *Service) ProcessAudio(
 			if speechErr != nil {
 				continue
 			}
-			audio, err := service.synthesizer.Synthesize(speechContext, sentence)
+			audio, err := service.synthesizer.SynthesizeVoice(speechContext, sentence, voice)
 			if err != nil {
 				speechErr = fmt.Errorf("synthesize voice response: %w", err)
 				continue
@@ -203,6 +204,9 @@ func splitSpeechSentences(text string, flush bool) ([]string, string) {
 	var sentences []string
 	start := 0
 	for index, character := range runes {
+		if index < start {
+			continue
+		}
 		if character != '.' && character != '!' && character != '?' && character != '।' && character != '\n' {
 			continue
 		}

@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   connectVoiceSocket,
+  getVoiceOptions,
+  previewVoice,
   sendVoiceAudio,
   sendVoiceControl,
+  type VoiceOption,
   type VoiceServerMessage,
 } from '../api/voiceApi'
 import { useChatStore } from '../store/chatStore'
@@ -112,6 +115,10 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
   const [error, setError] = useState<string | null>(null)
   const [hasPlayback, setHasPlayback] = useState(false)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [voiceOptions, setVoiceOptions] = useState<VoiceOption[]>([])
+  const [selectedVoiceId, setSelectedVoiceId] = useState('')
+  const [voiceSettingsError, setVoiceSettingsError] = useState<string | null>(null)
+  const [isPreviewingVoice, setIsPreviewingVoice] = useState(false)
   const visualizerRef = useRef<HTMLDivElement>(null)
   const socketRef = useRef<WebSocket | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -120,6 +127,8 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
   const processorRef = useRef<ScriptProcessorNode | null>(null)
   const silentGainRef = useRef<GainNode | null>(null)
   const playbackRef = useRef<HTMLAudioElement | null>(null)
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null)
+  const previewUrlRef = useRef<string | null>(null)
   const playbackQueueRef = useRef<string[]>([])
   const playbackUrlsRef = useRef<Set<string>>(new Set())
   const activityRef = useRef<VoiceActivity>(createVoiceActivity())
@@ -133,10 +142,30 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
 
   useEffect(() => {
     mountedRef.current = true
+    void getVoiceOptions()
+      .then(({ voices, default_voice: defaultVoice }) => {
+        if (!mountedRef.current) return
+        setVoiceOptions(voices)
+        let savedVoice: string | null = null
+        try {
+          savedVoice = window.localStorage.getItem('ai-chat-box-assistant-voice')
+        } catch {
+          setVoiceSettingsError('Saved voice preference could not be read in this browser.')
+        }
+        const selectedVoice = voices.find((voice) => voice.id === savedVoice)?.id ?? defaultVoice
+        setSelectedVoiceId(selectedVoice)
+      })
+      .catch((loadError: unknown) => {
+        if (!mountedRef.current) return
+        setVoiceSettingsError(
+          loadError instanceof Error ? loadError.message : 'Could not load assistant voices.',
+        )
+      })
     return () => {
       mountedRef.current = false
       stopCapture()
       clearPlayback()
+      stopVoicePreview(false)
       socketRef.current?.close()
       socketRef.current = null
     }
@@ -156,6 +185,57 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
     playbackUrlsRef.current.clear()
     if (mountedRef.current) setIsPlaying(false)
     if (mountedRef.current) setHasPlayback(false)
+  }
+
+  function stopVoicePreview(updateState = true) {
+    const audio = previewAudioRef.current
+    previewAudioRef.current = null
+    if (audio) {
+      audio.onended = null
+      audio.onerror = null
+      audio.pause()
+    }
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current)
+      previewUrlRef.current = null
+    }
+    if (updateState && mountedRef.current) setIsPreviewingVoice(false)
+  }
+
+  async function handlePreviewVoice() {
+    if (!selectedVoiceId) return
+    stopVoicePreview()
+    setVoiceSettingsError(null)
+    setIsPreviewingVoice(true)
+    try {
+      const audioBlob = await previewVoice(selectedVoiceId)
+      if (!mountedRef.current) return
+      const audioUrl = URL.createObjectURL(audioBlob)
+      const audio = new Audio(audioUrl)
+      previewUrlRef.current = audioUrl
+      previewAudioRef.current = audio
+      const finishPreview = () => {
+        if (previewAudioRef.current === audio) {
+          previewAudioRef.current = null
+          setIsPreviewingVoice(false)
+        }
+        if (previewUrlRef.current === audioUrl) {
+          URL.revokeObjectURL(audioUrl)
+          previewUrlRef.current = null
+        }
+      }
+      audio.onended = finishPreview
+      audio.onerror = () => {
+        finishPreview()
+        setVoiceSettingsError('Could not play this voice preview.')
+      }
+      await audio.play()
+    } catch (previewError: unknown) {
+      stopVoicePreview()
+      setVoiceSettingsError(
+        previewError instanceof Error ? previewError.message : 'Could not play this voice preview.',
+      )
+    }
   }
 
   function playNextAudio() {
@@ -437,7 +517,8 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
   }
 
   async function startSession() {
-    if (!conversationId || disabled || status !== 'idle') return
+    if (!conversationId || !selectedVoiceId || disabled || status !== 'idle') return
+    stopVoicePreview()
     setError(null)
     setStatus('connecting')
     stopRequestedRef.current = false
@@ -468,7 +549,7 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
         return
       }
       streamRef.current = stream
-      const socket = await connectVoiceSocket(conversationId, handleServerMessage, () => {
+      const socket = await connectVoiceSocket(conversationId, selectedVoiceId, handleServerMessage, () => {
         if (!mountedRef.current) return
         if (stopRequestedRef.current) {
           finishSession()
@@ -567,7 +648,11 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
         aria-label={voiceButtonLabel}
         aria-pressed={isActive}
         title={voiceButtonLabel}
-        disabled={status === 'connecting' || status === 'stopping' || (status === 'idle' && disabled)}
+        disabled={
+          status === 'connecting' ||
+          status === 'stopping' ||
+          (status === 'idle' && (disabled || !selectedVoiceId))
+        }
         onClick={() => (isActive ? stopSession() : void startSession())}
       >
         {isActive ? (
@@ -575,13 +660,76 @@ export function VoiceConversation({ conversationId, disabled }: VoiceConversatio
             <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" />
           </svg>
         ) : (
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <rect x="9" y="3" width="6" height="12" rx="3" stroke="currentColor" strokeWidth="1.8" />
-            <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 14v-3a9 9 0 0 1 18 0v3" />
+            <path d="M3 15a2 2 0 0 1 2-2h1v6H5a2 2 0 0 1-2-2zM21 15a2 2 0 0 0-2-2h-1v6h1a2 2 0 0 0 2-2z" />
           </svg>
         )}
       </button>
       {error && <span className="voice-assistant-error" role="alert">{error}</span>}
+    <details className="voice-style-picker">
+      <summary
+        className="voice-style-picker-toggle"
+        aria-label="Choose assistant voice and preview"
+        title="Choose assistant voice and preview"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <path d="M4 7h9m4 0h3M4 17h3m4 0h9" />
+          <circle cx="15" cy="7" r="2" fill="white" />
+          <circle cx="9" cy="17" r="2" fill="white" />
+        </svg>
+      </summary>
+      <div className="voice-style-popover">
+        <label htmlFor="assistant-voice-select">Assistant voice</label>
+        <select
+          id="assistant-voice-select"
+          value={selectedVoiceId}
+          disabled={isActive || voiceOptions.length === 0}
+          onChange={(event) => {
+            const nextVoiceId = event.currentTarget.value
+            stopVoicePreview()
+            setSelectedVoiceId(nextVoiceId)
+            setVoiceSettingsError(null)
+            try {
+              window.localStorage.setItem('ai-chat-box-assistant-voice', nextVoiceId)
+            } catch {
+              setVoiceSettingsError('Voice choice could not be saved in this browser.')
+            }
+          }}
+        >
+          {voiceOptions.map((voice) => (
+            <option key={voice.id} value={voice.id}>
+              {voice.name} — {voice.style}
+            </option>
+          ))}
+        </select>
+        <button
+          className="voice-preview-button"
+          type="button"
+          disabled={!selectedVoiceId || isPreviewingVoice}
+          onClick={() => void handlePreviewVoice()}
+        >
+          {isPreviewingVoice ? 'Playing preview…' : '▶ Preview voice'}
+        </button>
+        {isActive && <span className="voice-style-note">Changes apply to the next session.</span>}
+        {voiceSettingsError && <span className="voice-assistant-error" role="alert">{voiceSettingsError}</span>}
+      </div>
+    </details>
     </div>
     {isActive && createPortal(
       <div className="voice-orb-stage" aria-hidden="true">

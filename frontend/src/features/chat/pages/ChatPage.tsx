@@ -8,7 +8,6 @@ import { ConversationSidebar } from '../components/ConversationSidebar'
 import { ChatComposer } from '../components/ChatComposer'
 import { ChatTranscript } from '../components/ChatTranscript'
 import { RobotAvatarIcon } from '../components/RobotAvatarIcon'
-import { VoiceConversation } from '../components/VoiceConversation'
 import { useChatStore } from '../store/chatStore'
 
 export function ChatPage() {
@@ -97,10 +96,6 @@ export function ChatPage() {
             <span className="connection-dot" aria-hidden="true" />
             Gemini assistant
           </div>
-          <VoiceConversation
-            conversationId={activeConversation?.id ?? null}
-            disabled={isLoading || isSending}
-          />
         </header>
 
         <div className="chat-content">

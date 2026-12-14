@@ -42,11 +42,17 @@ func (chat *mockChat) StreamInConversation(
 }
 
 type mockSynthesizer struct {
-	text string
+	text  string
+	voice string
 }
 
-func (synthesizer *mockSynthesizer) Synthesize(_ context.Context, text string) ([]byte, error) {
+func (synthesizer *mockSynthesizer) SynthesizeVoice(
+	_ context.Context,
+	text string,
+	voice string,
+) ([]byte, error) {
 	synthesizer.text = text
+	synthesizer.voice = voice
 	return []byte("wav bytes"), nil
 }
 
@@ -78,7 +84,7 @@ type blockingMockSynthesizer struct {
 	release chan struct{}
 }
 
-func (synthesizer *blockingMockSynthesizer) Synthesize(context.Context, string) ([]byte, error) {
+func (synthesizer *blockingMockSynthesizer) SynthesizeVoice(context.Context, string, string) ([]byte, error) {
 	synthesizer.started <- struct{}{}
 	<-synthesizer.release
 	return []byte("first sentence wav"), nil
@@ -101,6 +107,14 @@ func TestSplitSpeechSentencesPreservesStreamedWhitespaceAndGujaratiPunctuation(t
 	}
 }
 
+func TestSplitSpeechSentencesHandlesNewlineAfterSentenceTerminator(t *testing.T) {
+	sentences, remainder := splitSpeechSentences("What is your goal?\n\nTry again.", true)
+	want := []string{"What is your goal?", "Try again."}
+	if !reflect.DeepEqual(sentences, want) || remainder != "" {
+		t.Fatalf("split = (%q, %q), want (%q, empty remainder)", sentences, remainder, want)
+	}
+}
+
 func TestProcessAudioTranscribesStreamsAndSynthesizesResponse(t *testing.T) {
 	chat := &mockChat{}
 	synthesizer := &mockSynthesizer{}
@@ -112,6 +126,7 @@ func TestProcessAudioTranscribesStreamsAndSynthesizesResponse(t *testing.T) {
 		context.Background(),
 		"user-1",
 		"conversation-1",
+		DefaultVoiceID,
 		"speech.wav",
 		[]byte("audio"),
 		func(event Event) error {
@@ -129,6 +144,9 @@ func TestProcessAudioTranscribesStreamsAndSynthesizesResponse(t *testing.T) {
 	}
 	if synthesizer.text != "Hello there." {
 		t.Errorf("synthesized text = %q, want completed sentence", synthesizer.text)
+	}
+	if synthesizer.voice != DefaultVoiceID {
+		t.Errorf("synthesized voice = %q, want %q", synthesizer.voice, DefaultVoiceID)
 	}
 	eventsMu.Lock()
 	events = append([]Event(nil), events...)
@@ -185,6 +203,7 @@ func TestProcessAudioSynthesizesWhileResponseIsStillStreaming(t *testing.T) {
 			context.Background(),
 			"user-1",
 			"conversation-1",
+			DefaultVoiceID,
 			"speech.wav",
 			[]byte("audio"),
 			func(event Event) error {
@@ -232,6 +251,7 @@ func TestProcessAudioRejectsEmptyTranscriptBeforeChat(t *testing.T) {
 		context.Background(),
 		"user-1",
 		"conversation-1",
+		DefaultVoiceID,
 		"speech.wav",
 		[]byte("audio"),
 		func(Event) error { return nil },
@@ -247,6 +267,7 @@ func TestProcessAudioEnforcesConfiguredAudioLimit(t *testing.T) {
 		context.Background(),
 		"user-1",
 		"conversation-1",
+		DefaultVoiceID,
 		"speech.wav",
 		[]byte("12345"),
 		func(Event) error { return nil },
