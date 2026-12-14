@@ -15,6 +15,7 @@ type CodeExecutionConfig = executionconfig.CodeExecutionConfig
 
 type Config struct {
 	LLMConfig          LLMConfig
+	Whisper            WhisperConfig
 	ImageConfig        ImageConfig
 	CodeExecution      CodeExecutionConfig
 	ServerPort         int
@@ -46,6 +47,10 @@ func load() (Config, error) {
 	}
 
 	llmConfig, err := loadLLMConfig()
+	if err != nil {
+		return Config{}, err
+	}
+	whisperConfig, err := loadWhisperConfig()
 	if err != nil {
 		return Config{}, err
 	}
@@ -100,6 +105,7 @@ func load() (Config, error) {
 
 	return Config{
 		LLMConfig:          llmConfig,
+		Whisper:            whisperConfig,
 		ImageConfig:        imageConfig,
 		CodeExecution:      codeExecutionConfig,
 		ServerPort:         port,

@@ -13,6 +13,7 @@ func NewRouter(
 	authHandler *AuthHandler,
 	authenticator middleware.Authenticator,
 	chatHandler *ChatHandler,
+	audioHandler *AudioHandler,
 	conversationHandler *ConversationHandler,
 	usageHandler *UsageHandler,
 	settingsHandler *SettingsHandler,
@@ -44,6 +45,7 @@ func NewRouter(
 	authenticated.Use(middleware.RequireAuthentication(authenticator, logger))
 	authenticated.POST("/chat", chatHandler.Handle)
 	authenticated.POST("/chat/stream", chatHandler.Stream)
+	authenticated.POST("/audio/transcriptions", audioHandler.Transcribe)
 	authenticated.GET("/conversations", conversationHandler.List)
 	authenticated.POST("/conversations", conversationHandler.Create)
 	authenticated.GET("/conversations/:conversationID", conversationHandler.Get)

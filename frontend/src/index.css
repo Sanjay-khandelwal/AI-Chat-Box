@@ -2252,12 +2252,38 @@ a {
   font-size: 12px;
 }
 
+.audio-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+
 .composer-footer {
   grid-column: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding-top: 0;
+}
+
+.audio-record-button {
+  height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--brand-dark);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.audio-record-button:hover:not(:disabled) {
+  background: #f3f8f4;
+}
+
+.audio-record-button:disabled {
+  opacity: 0.65;
 }
 
 .composer-hint {
@@ -2483,6 +2509,11 @@ a {
 
   .composer {
     padding: 6px 10px;
+  }
+
+  .composer textarea,
+  .composer-footer {
+    grid-column: 1 / -1;
   }
 
   .composer-hint {

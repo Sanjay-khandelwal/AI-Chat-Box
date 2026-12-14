@@ -28,6 +28,7 @@ import (
 	"ai-chat-box/internal/infrastructure/gemini"
 	"ai-chat-box/internal/infrastructure/postgres"
 	infrastructurepostgresmcp "ai-chat-box/internal/infrastructure/postgresmcp"
+	infrastructurewhispercpp "ai-chat-box/internal/infrastructure/whispercpp"
 	"ai-chat-box/internal/transport/httpapi"
 )
 
@@ -44,6 +45,13 @@ func run() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
+	}
+	whisperClient, err := infrastructurewhispercpp.NewClient(
+		cfg.Whisper.ServerURL,
+		cfg.Whisper.Timeout,
+	)
+	if err != nil {
+		return fmt.Errorf("configure local Whisper client: %w", err)
 	}
 
 	startupContext, cancelStartup := context.WithTimeout(context.Background(), 30*time.Second)
@@ -141,6 +149,7 @@ func run() error {
 	}
 	authHandler := httpapi.NewAuthHandler(authService, logger, cfg.AuthCookieSecure)
 	chatHandler := httpapi.NewChatHandler(chatService, logger)
+	audioHandler := httpapi.NewAudioHandler(whisperClient, logger)
 	conversationHandler := httpapi.NewConversationHandler(conversationService, chatService, logger)
 	usageHandler := httpapi.NewUsageHandler(usageService, logger)
 	settingsHandler := httpapi.NewSettingsHandler(settingsService, logger)
@@ -179,6 +188,7 @@ func run() error {
 		authHandler,
 		authService,
 		chatHandler,
+		audioHandler,
 		conversationHandler,
 		usageHandler,
 		settingsHandler,

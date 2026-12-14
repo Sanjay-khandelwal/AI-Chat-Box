@@ -130,6 +130,18 @@ text chat. Set `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and
 to React. Cloudflare Workers AI usage is subject to the account's plan,
 quotas, and pricing.
 
+### Local voice input
+
+The chat composer can record speech and submit its transcript to the existing
+Gemini conversation flow. Transcription runs locally through the separate
+whisper.cpp service in the repository-root Compose file; it does not use an
+OpenAI API key. Start the service with `docker compose up -d whisper`.
+`WHISPER_SERVER_URL` defaults to `http://127.0.0.1:8081` for a backend running
+on the host; set it to `http://whisper:8080` if the backend later runs in the
+same Compose network. Audio uploads are limited to 25 MB and are not retained.
+The Compose service defaults to the English-only `base.en` model; switch its
+`WHISPER_MODEL` value to `base` for multilingual input such as Hindi.
+
 ### Unified MCP connections: PostgreSQL and Google Sheets
 
 Users can save their own PostgreSQL connection from account settings. The
