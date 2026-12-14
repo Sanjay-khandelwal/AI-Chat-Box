@@ -20,7 +20,10 @@ type WhisperConfig struct {
 }
 
 func loadWhisperConfig() (WhisperConfig, error) {
-	serverURL := strings.TrimSpace(os.Getenv("WHISPER_SERVER_URL"))
+	serverURL := strings.TrimSpace(os.Getenv("WHISPER_URL"))
+	if serverURL == "" {
+		serverURL = strings.TrimSpace(os.Getenv("WHISPER_SERVER_URL"))
+	}
 	if serverURL == "" {
 		serverURL = defaultWhisperServerURL
 	}
@@ -31,7 +34,7 @@ func loadWhisperConfig() (WhisperConfig, error) {
 		parsedURL.User != nil ||
 		parsedURL.RawQuery != "" ||
 		parsedURL.Fragment != "" {
-		return WhisperConfig{}, fmt.Errorf("WHISPER_SERVER_URL must be an HTTP(S) URL without credentials or query parameters")
+		return WhisperConfig{}, fmt.Errorf("WHISPER_URL or WHISPER_SERVER_URL must be an HTTP(S) URL without credentials or query parameters")
 	}
 
 	timeout := defaultWhisperTimeout

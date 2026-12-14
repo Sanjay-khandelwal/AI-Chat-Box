@@ -130,17 +130,52 @@ text chat. Set `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and
 to React. Cloudflare Workers AI usage is subject to the account's plan,
 quotas, and pricing.
 
-### Local voice input
+### Real-time voice assistant
 
-The chat composer can record speech and submit its transcript to the existing
-Gemini conversation flow. Transcription runs locally through the separate
-whisper.cpp service in the repository-root Compose file; it does not use an
-OpenAI API key. Start the service with `docker compose up -d whisper`.
-`WHISPER_SERVER_URL` defaults to `http://127.0.0.1:8081` for a backend running
-on the host; set it to `http://whisper:8080` if the backend later runs in the
-same Compose network. Audio uploads are limited to 25 MB and are not retained.
-The Compose service defaults to the English-only `base.en` model; switch its
-`WHISPER_MODEL` value to `base` for multilingual input such as Hindi.
+The authenticated voice session uses the existing conversation service and
+stores recognized speech and Gemini replies in PostgreSQL. The browser captures
+16 kHz mono audio, groups it into completed speech segments using a silence
+detector, and sends those segments over an authenticated WebSocket. Whisper
+transcribes each completed segment; this does not claim word-by-word
+transcription. Gemini response text streams into the conversation, and Piper
+returns WAV audio for automatic playback. Starting to speak stops local
+playback and cancels the active response.
+
+The authenticated WebSocket is `GET /voice/ws`. It emits final transcripts,
+streamed AI response chunks, audio responses, processing states, errors, and
+session lifecycle events. Partial transcripts are not emitted because Whisper
+only runs after VAD closes a speech segment.
+
+For the full local stack, copy `.env.example` to the repository root `.env` and
+`backend/.env.example` to `backend/.env`. Set `GEMINI_API_KEY` and
+`GEMINI_MODEL` in `backend/.env`, and set the PostgreSQL password in the root
+`.env` if you change the development default. Then run from the repository
+root:
+
+```powershell
+docker compose up --build -d
+```
+
+Open `http://localhost:3000`. whisper.cpp uses the official
+`ghcr.io/ggml-org/whisper.cpp:main` CPU-capable image and defaults to the
+multilingual `base` model for English, Hindi, and Gujarati recognition. Model
+files persist in the `whisper-models` volume.
+
+Piper's official HTTP API is provided by `piper-tts[http]`, with
+`POST /synthesize` accepting JSON such as `{"text":"Hello."}` and returning a
+WAV file. Compose builds a local image from that official package because the
+documented `rhasspy/wyoming-piper` image uses the Wyoming protocol rather than
+the HTTP API. The configured Piper voice is downloaded only when missing and
+persists in `piper-models`; change `PIPER_VOICE` in `backend/.env` to a voice
+listed in Piper's official voice catalog (use the root `.env` for Compose).
+Piper runs with its CPU runtime.
+
+For backend development outside Compose, `WHISPER_URL` defaults to
+`http://127.0.0.1:8081` and `TTS_URL` to `http://127.0.0.1:5111`. Compose
+overrides them with private service addresses. `AUDIO_MAX_SIZE` is a byte limit
+(maximum 25 MiB), and `AUDIO_SAMPLE_RATE` configures the WebSocket audio format.
+The existing one-shot transcription API remains available at
+`POST /audio/transcriptions`.
 
 ### Unified MCP connections: PostgreSQL and Google Sheets
 

@@ -70,6 +70,18 @@ func TestAudioHandlerRejectsUnsupportedAudioFormat(t *testing.T) {
 	}
 }
 
+func TestAudioHandlerEnforcesConfiguredAudioLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := NewAudioHandlerWithMaxSize(&mockAudioTranscriber{}, slog.Default(), 4)
+	router := gin.New()
+	router.POST("/audio/transcriptions", handler.Transcribe)
+
+	response := sendAudioUpload(t, router, "recording.wav", []byte("12345"))
+	if response.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413: %s", response.Code, response.Body)
+	}
+}
+
 func TestAudioHandlerReportsTranscriptionFailuresWithoutLeakingDetails(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	handler := NewAudioHandler(

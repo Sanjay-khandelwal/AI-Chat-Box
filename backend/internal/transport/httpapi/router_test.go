@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -9,9 +11,17 @@ import (
 
 func TestRouterRegistersSystemPromptSettingsEndpoints(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	voiceHandler := NewVoiceHandler(
+		&mockVoiceProcessor{segments: make(chan audioSegment, 1)},
+		slog.Default(),
+		1024,
+		16_000,
+		[]string{"http://localhost:5173"},
+	)
 	router := NewRouter(
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		[]string{"http://localhost:5173"}, slog.Default(),
+		voiceHandler,
 	)
 
 	routes := make(map[string]bool)
@@ -35,11 +45,18 @@ func TestRouterRegistersSystemPromptSettingsEndpoints(t *testing.T) {
 		"DELETE /settings/mcp-access/token",
 		"POST /executions",
 		"POST /audio/transcriptions",
+		"GET /voice/ws",
 		"POST /internal/mcp/resolve",
 		"POST /internal/postgres-mcp/resolve",
 	} {
 		if !routes[route] {
 			t.Errorf("router does not register %s", route)
 		}
+	}
+
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/voice/ws", nil))
+	if response.Code != http.StatusUnauthorized {
+		t.Errorf("unauthenticated voice session status = %d, want 401", response.Code)
 	}
 }

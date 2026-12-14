@@ -36,10 +36,15 @@ type audioTranscriber interface {
 type AudioHandler struct {
 	transcriber audioTranscriber
 	logger      *slog.Logger
+	maxAudio    int64
 }
 
 func NewAudioHandler(transcriber audioTranscriber, logger *slog.Logger) *AudioHandler {
-	return &AudioHandler{transcriber: transcriber, logger: logger}
+	return NewAudioHandlerWithMaxSize(transcriber, logger, maxAudioUploadBytes)
+}
+
+func NewAudioHandlerWithMaxSize(transcriber audioTranscriber, logger *slog.Logger, maxAudio int64) *AudioHandler {
+	return &AudioHandler{transcriber: transcriber, logger: logger, maxAudio: maxAudio}
 }
 
 func (handler *AudioHandler) Transcribe(c *gin.Context) {
@@ -52,7 +57,7 @@ func (handler *AudioHandler) Transcribe(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(
 		c.Writer,
 		c.Request.Body,
-		maxAudioUploadBytes+(1<<20),
+		handler.maxAudio+(1<<20),
 	)
 	parseErr := c.Request.ParseMultipartForm(audioMultipartMemory)
 	if c.Request.MultipartForm != nil {
@@ -60,7 +65,7 @@ func (handler *AudioHandler) Transcribe(c *gin.Context) {
 	}
 	if parseErr != nil {
 		if isMaxBytesError(parseErr) {
-			writeError(c, http.StatusRequestEntityTooLarge, "audio file must be 25 MB or smaller")
+			writeError(c, http.StatusRequestEntityTooLarge, "audio file exceeds the configured size limit")
 			return
 		}
 		writeError(c, http.StatusBadRequest, "invalid audio upload")
@@ -98,8 +103,8 @@ func (handler *AudioHandler) Transcribe(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "audio file cannot be empty")
 		return
 	}
-	if fileHeader.Size > maxAudioUploadBytes {
-		writeError(c, http.StatusRequestEntityTooLarge, "audio file must be 25 MB or smaller")
+	if fileHeader.Size > handler.maxAudio {
+		writeError(c, http.StatusRequestEntityTooLarge, "audio file exceeds the configured size limit")
 		return
 	}
 
@@ -108,14 +113,14 @@ func (handler *AudioHandler) Transcribe(c *gin.Context) {
 		writeError(c, http.StatusBadRequest, "could not read audio file")
 		return
 	}
-	audio, readErr := io.ReadAll(io.LimitReader(file, maxAudioUploadBytes+1))
+	audio, readErr := io.ReadAll(io.LimitReader(file, handler.maxAudio+1))
 	closeErr := file.Close()
 	if readErr != nil || closeErr != nil {
 		writeError(c, http.StatusBadRequest, "could not read audio file")
 		return
 	}
-	if len(audio) > maxAudioUploadBytes {
-		writeError(c, http.StatusRequestEntityTooLarge, "audio file must be 25 MB or smaller")
+	if int64(len(audio)) > handler.maxAudio {
+		writeError(c, http.StatusRequestEntityTooLarge, "audio file exceeds the configured size limit")
 		return
 	}
 

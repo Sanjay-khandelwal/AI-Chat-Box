@@ -25,6 +25,7 @@ func NewRouter(
 	codeExecutionHandler *CodeExecutionHandler,
 	allowedOrigins []string,
 	logger *slog.Logger,
+	voiceHandlers ...*VoiceHandler,
 ) *gin.Engine {
 	router := gin.Default()
 	router.Use(middleware.CORS(allowedOrigins))
@@ -46,6 +47,9 @@ func NewRouter(
 	authenticated.POST("/chat", chatHandler.Handle)
 	authenticated.POST("/chat/stream", chatHandler.Stream)
 	authenticated.POST("/audio/transcriptions", audioHandler.Transcribe)
+	if len(voiceHandlers) > 0 && voiceHandlers[0] != nil {
+		authenticated.GET("/voice/ws", voiceHandlers[0].WebSocket)
+	}
 	authenticated.GET("/conversations", conversationHandler.List)
 	authenticated.POST("/conversations", conversationHandler.Create)
 	authenticated.GET("/conversations/:conversationID", conversationHandler.Get)

@@ -72,6 +72,9 @@ interface ChatState {
   selectConversation: (conversationId: string) => Promise<void>
   deleteConversation: (conversationId: string) => Promise<void>
   sendMessage: (message: string, documents: File[]) => Promise<void>
+  startVoiceTurn: (conversationId: string, transcript: string) => void
+  appendVoiceResponseChunk: (conversationId: string, text: string) => void
+  finishVoiceTurn: (conversationId: string, incomplete?: boolean, references?: ChatReference[]) => void
   reset: () => void
   dismissError: () => void
 }
@@ -357,6 +360,87 @@ export const useChatStore = create<ChatState>()((set, get) => {
           streamingConversationId: null,
         })
       }
+    },
+    startVoiceTurn: (conversationId, transcript) => {
+      const state = get()
+      const active = state.activeConversation
+      const text = transcript.trim()
+      if (!active || active.id !== conversationId || !text || state.isSending || state.isLoading) {
+        return
+      }
+
+      const userMessage = createMessage('user', text)
+      const assistantMessage = createMessage('assistant', '')
+      const updated: ChatConversation = {
+        ...active,
+        title: active.messages.length === 0 ? titleFromMessage(text) : active.title,
+        updatedAt: userMessage.createdAt ?? new Date().toISOString(),
+        messages: [...active.messages, userMessage],
+      }
+      set({
+        conversations: recentFirst([
+          summaryFromConversation(updated),
+          ...state.conversations.filter((item) => item.id !== updated.id),
+        ]),
+        activeConversation: updated,
+        streamingConversationId: conversationId,
+        streamingMessage: assistantMessage,
+        isSending: true,
+        statusMessage: 'Generating your response...',
+        error: null,
+      })
+    },
+    appendVoiceResponseChunk: (conversationId, text) => {
+      set((state) => {
+        if (
+          state.streamingConversationId !== conversationId ||
+          state.activeConversation?.id !== conversationId ||
+          !state.streamingMessage
+        ) {
+          return state
+        }
+        return {
+          statusMessage: null,
+          streamingMessage: {
+            ...state.streamingMessage,
+            content: state.streamingMessage.content + text,
+          },
+        }
+      })
+    },
+    finishVoiceTurn: (conversationId, incomplete = false, references) => {
+      set((state) => {
+        const active = state.activeConversation
+        const streaming = state.streamingMessage
+        if (
+          state.streamingConversationId !== conversationId ||
+          !active ||
+          active.id !== conversationId ||
+          !streaming
+        ) {
+          return state
+        }
+
+        const messages = streaming.content.trim()
+          ? [...active.messages, { ...streaming, incomplete, references }]
+          : active.messages
+        const updated: ChatConversation = {
+          ...active,
+          updatedAt: new Date().toISOString(),
+          messages,
+        }
+        return {
+          conversations: recentFirst([
+            summaryFromConversation(updated),
+            ...state.conversations.filter((item) => item.id !== updated.id),
+          ]),
+          activeConversation: updated,
+          streamingMessage: null,
+          streamingConversationId: null,
+          isSending: false,
+          statusMessage: null,
+        }
+      })
     },
     reset: () =>
       set({

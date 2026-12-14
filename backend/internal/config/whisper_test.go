@@ -7,6 +7,7 @@ import (
 )
 
 func TestLoadWhisperConfigUsesComposeHostDefaults(t *testing.T) {
+	t.Setenv("WHISPER_URL", "")
 	t.Setenv("WHISPER_SERVER_URL", "")
 	t.Setenv("WHISPER_TIMEOUT_SECONDS", "")
 
@@ -50,6 +51,7 @@ func TestLoadWhisperConfigValidatesURLAndTimeout(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("WHISPER_URL", "")
 			t.Setenv("WHISPER_SERVER_URL", test.serverURL)
 			t.Setenv("WHISPER_TIMEOUT_SECONDS", test.timeout)
 
@@ -70,5 +72,19 @@ func TestLoadWhisperConfigValidatesURLAndTimeout(t *testing.T) {
 				t.Errorf("Timeout = %s, want %s", configuration.Timeout, test.wantTimeout)
 			}
 		})
+	}
+}
+
+func TestLoadWhisperConfigAcceptsWHISPERURL(t *testing.T) {
+	t.Setenv("WHISPER_URL", "http://whisper:8080")
+	t.Setenv("WHISPER_SERVER_URL", "http://legacy-whisper:8080")
+	t.Setenv("WHISPER_TIMEOUT_SECONDS", "")
+
+	configuration, err := loadWhisperConfig()
+	if err != nil {
+		t.Fatalf("loadWhisperConfig() error = %v", err)
+	}
+	if configuration.ServerURL != "http://whisper:8080" {
+		t.Errorf("ServerURL = %q, want WHISPER_URL value", configuration.ServerURL)
 	}
 }

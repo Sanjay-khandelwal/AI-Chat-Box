@@ -16,6 +16,7 @@ type CodeExecutionConfig = executionconfig.CodeExecutionConfig
 type Config struct {
 	LLMConfig          LLMConfig
 	Whisper            WhisperConfig
+	Voice              VoiceConfig
 	ImageConfig        ImageConfig
 	CodeExecution      CodeExecutionConfig
 	ServerPort         int
@@ -54,6 +55,10 @@ func load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	voiceConfig, err := loadVoiceConfig()
+	if err != nil {
+		return Config{}, err
+	}
 	imageConfig := loadImageConfig()
 
 	codeExecutionConfig, err := executionconfig.LoadCodeExecution()
@@ -86,10 +91,14 @@ func load() (Config, error) {
 		}
 	}
 	port := 8080
-	if value := os.Getenv("SERVER_PORT"); value != "" {
-		parsedPort, err := strconv.Atoi(value)
+	portValue := strings.TrimSpace(os.Getenv("BACKEND_PORT"))
+	if portValue == "" {
+		portValue = strings.TrimSpace(os.Getenv("SERVER_PORT"))
+	}
+	if portValue != "" {
+		parsedPort, err := strconv.Atoi(portValue)
 		if err != nil || parsedPort < 1 || parsedPort > 65535 {
-			return Config{}, fmt.Errorf("SERVER_PORT must be a number from 1 to 65535")
+			return Config{}, fmt.Errorf("BACKEND_PORT or SERVER_PORT must be a number from 1 to 65535")
 		}
 		port = parsedPort
 	}
@@ -106,6 +115,7 @@ func load() (Config, error) {
 	return Config{
 		LLMConfig:          llmConfig,
 		Whisper:            whisperConfig,
+		Voice:              voiceConfig,
 		ImageConfig:        imageConfig,
 		CodeExecution:      codeExecutionConfig,
 		ServerPort:         port,

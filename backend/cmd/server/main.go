@@ -20,12 +20,14 @@ import (
 	applicationrag "ai-chat-box/internal/application/rag"
 	applicationsettings "ai-chat-box/internal/application/settings"
 	applicationusage "ai-chat-box/internal/application/usage"
+	applicationvoice "ai-chat-box/internal/application/voice"
 	"ai-chat-box/internal/config"
 	"ai-chat-box/internal/domain/llm"
 	infrastructurecloudflare "ai-chat-box/internal/infrastructure/cloudflare"
 	infrastructurecodeexecution "ai-chat-box/internal/infrastructure/codeexecution"
 	infrastructuredocument "ai-chat-box/internal/infrastructure/document"
 	"ai-chat-box/internal/infrastructure/gemini"
+	infrastructurepiper "ai-chat-box/internal/infrastructure/piper"
 	"ai-chat-box/internal/infrastructure/postgres"
 	infrastructurepostgresmcp "ai-chat-box/internal/infrastructure/postgresmcp"
 	infrastructurewhispercpp "ai-chat-box/internal/infrastructure/whispercpp"
@@ -52,6 +54,14 @@ func run() error {
 	)
 	if err != nil {
 		return fmt.Errorf("configure local Whisper client: %w", err)
+	}
+	piperClient, err := infrastructurepiper.NewClient(
+		cfg.Voice.TTSURL,
+		cfg.Voice.PiperVoice,
+		0,
+	)
+	if err != nil {
+		return fmt.Errorf("configure local Piper client: %w", err)
 	}
 
 	startupContext, cancelStartup := context.WithTimeout(context.Background(), 30*time.Second)
@@ -149,7 +159,24 @@ func run() error {
 	}
 	authHandler := httpapi.NewAuthHandler(authService, logger, cfg.AuthCookieSecure)
 	chatHandler := httpapi.NewChatHandler(chatService, logger)
-	audioHandler := httpapi.NewAudioHandler(whisperClient, logger)
+	audioHandler := httpapi.NewAudioHandlerWithMaxSize(
+		whisperClient,
+		logger,
+		cfg.Voice.AudioMaxSize,
+	)
+	voiceService := applicationvoice.NewService(
+		whisperClient,
+		chatService,
+		piperClient,
+		cfg.Voice.AudioMaxSize,
+	)
+	voiceHandler := httpapi.NewVoiceHandler(
+		voiceService,
+		logger,
+		cfg.Voice.AudioMaxSize,
+		cfg.Voice.AudioSampleRate,
+		cfg.CORSAllowedOrigins,
+	)
 	conversationHandler := httpapi.NewConversationHandler(conversationService, chatService, logger)
 	usageHandler := httpapi.NewUsageHandler(usageService, logger)
 	settingsHandler := httpapi.NewSettingsHandler(settingsService, logger)
@@ -200,6 +227,7 @@ func run() error {
 		codeExecutionHandler,
 		cfg.CORSAllowedOrigins,
 		logger,
+		voiceHandler,
 	)
 
 	server := &http.Server{

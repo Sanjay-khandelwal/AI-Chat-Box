@@ -1,0 +1,61 @@
+package piper
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestSynthesizeUsesDocumentedHTTPRequestAndReturnsWAV(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPost || request.URL.Path != "/synthesize" {
+			t.Errorf("request = %s %s, want POST /synthesize", request.Method, request.URL.Path)
+		}
+		if request.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("Content-Type = %q, want application/json", request.Header.Get("Content-Type"))
+		}
+		var payload struct {
+			Text  string `json:"text"`
+			Voice string `json:"voice"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Errorf("decode JSON request: %v", err)
+		}
+		if payload.Text != "Hello from Piper." || payload.Voice != "en_US-lessac-medium" {
+			t.Errorf("request payload = %+v, want requested text and voice", payload)
+		}
+		writer.Header().Set("Content-Type", "audio/wav")
+		_, _ = writer.Write([]byte("wav data"))
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL, "en_US-lessac-medium", 0)
+	if err != nil {
+		t.Fatalf("NewClient() error = %v", err)
+	}
+	audio, err := client.Synthesize(context.Background(), "Hello from Piper.")
+	if err != nil {
+		t.Fatalf("Synthesize() error = %v", err)
+	}
+	if string(audio) != "wav data" {
+		t.Errorf("audio = %q, want WAV response", audio)
+	}
+}
+
+func TestSynthesizeRejectsNonWAVResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"error":"unavailable"}`))
+	}))
+	defer server.Close()
+
+	client, err := NewClient(server.URL, "en_US-lessac-medium", 0)
+	if err != nil {
+		t.Fatalf("NewClient() error = %v", err)
+	}
+	if _, err := client.Synthesize(context.Background(), "hello"); err == nil {
+		t.Fatal("Synthesize() accepted a non-WAV response")
+	}
+}
