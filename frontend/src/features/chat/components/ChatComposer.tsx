@@ -17,6 +17,13 @@ const maxDocumentBytes = 8 * 1024 * 1024
 const maxMessageHeight = 120
 const supportedDocument = /\.(pdf|docx|txt|md|markdown)$/i
 
+function formatRecordingDuration(seconds: number): string {
+  const rounded = Math.max(0, Math.floor(seconds))
+  const minutes = Math.floor(rounded / 60)
+  const remainder = rounded % 60
+  return `${minutes}:${remainder.toString().padStart(2, '0')}`
+}
+
 export function ChatComposer() {
   const [message, setMessage] = useState('')
   const [responseMode, setResponseMode] = useState<'text' | 'text_voice'>('text')
@@ -27,12 +34,16 @@ export function ChatComposer() {
   const [commandError, setCommandError] = useState<string | null>(null)
   const [isRecording, setIsRecording] = useState(false)
   const [isStartingRecording, setIsStartingRecording] = useState(false)
+  const [recordingDuration, setRecordingDuration] = useState(0)
   const [isTranscribing, setIsTranscribing] = useState(false)
   const [audioError, setAudioError] = useState<string | null>(null)
   const messageInputRef = useRef<HTMLTextAreaElement>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const recordingChunksRef = useRef<Blob[]>([])
+  const recordingTimerRef = useRef<number | null>(null)
+  const recordingStartedAtRef = useRef(0)
+  const recordingUrlsRef = useRef<Set<string>>(new Set())
   const responseSpeechBufferRef = useRef('')
   const responseAudioQueueRef = useRef<string[]>([])
   const responseAudioUrlsRef = useRef<Set<string>>(new Set())
@@ -74,10 +85,16 @@ export function ChatComposer() {
         }
       }
       streamRef.current?.getTracks().forEach((track) => track.stop())
+      if (recordingTimerRef.current !== null) {
+        window.clearInterval(recordingTimerRef.current)
+        recordingTimerRef.current = null
+      }
       responseAudioRef.current?.pause()
       responseAudioRef.current = null
       for (const url of responseAudioUrlsRef.current) URL.revokeObjectURL(url)
       responseAudioUrlsRef.current.clear()
+      for (const url of recordingUrlsRef.current) URL.revokeObjectURL(url)
+      recordingUrlsRef.current.clear()
     }
   }, [])
 
@@ -267,13 +284,25 @@ export function ChatComposer() {
       }
 
       const prompt = [message.trim(), transcript].filter(Boolean).join('\n')
-      void sendMessage(
-        prompt,
-        documents,
-        responseMode === 'text_voice'
+      const durationSeconds =
+        recordingStartedAtRef.current > 0
+          ? (Date.now() - recordingStartedAtRef.current) / 1000
+          : recordingDuration
+      recordingStartedAtRef.current = 0
+      const recordingUrl = URL.createObjectURL(blob)
+      recordingUrlsRef.current.add(recordingUrl)
+      const recordingFile = new File([blob], `recording.${extension}`, { type: mimeType })
+      void sendMessage(prompt, documents, {
+        ...(responseMode === 'text_voice'
           ? { onChunk: handleResponseChunk, onComplete: handleResponseComplete }
-          : undefined,
-      )
+          : {}),
+        recording: {
+          file: recordingFile,
+          name: recordingFile.name,
+          url: recordingUrl,
+          durationSeconds,
+        },
+      })
       setMessage('')
       setDocuments([])
       setDocumentError(null)
@@ -300,6 +329,10 @@ export function ChatComposer() {
     if (isRecording) {
       if (recorderRef.current?.state === 'recording') {
         recorderRef.current.stop()
+      }
+      if (recordingTimerRef.current !== null) {
+        window.clearInterval(recordingTimerRef.current)
+        recordingTimerRef.current = null
       }
       setIsRecording(false)
       return
@@ -337,6 +370,10 @@ export function ChatComposer() {
         if (!isMountedRef.current) {
           return
         }
+        if (recordingTimerRef.current !== null) {
+          window.clearInterval(recordingTimerRef.current)
+          recordingTimerRef.current = null
+        }
         setIsRecording(false)
         const type = recorder.mimeType || 'audio/webm'
         const recording = new Blob(recordingChunksRef.current, { type })
@@ -354,6 +391,11 @@ export function ChatComposer() {
         stream.getTracks().forEach((track) => track.stop())
         streamRef.current = null
         recorderRef.current = null
+        recordingStartedAtRef.current = 0
+        if (recordingTimerRef.current !== null) {
+          window.clearInterval(recordingTimerRef.current)
+          recordingTimerRef.current = null
+        }
         if (!isMountedRef.current) {
           return
         }
@@ -362,6 +404,13 @@ export function ChatComposer() {
       }
       recorderRef.current = recorder
       recorder.start()
+      recordingStartedAtRef.current = Date.now()
+      setRecordingDuration(0)
+      recordingTimerRef.current = window.setInterval(() => {
+        if (recordingStartedAtRef.current > 0) {
+          setRecordingDuration((Date.now() - recordingStartedAtRef.current) / 1000)
+        }
+      }, 250)
       setIsRecording(true)
     } catch {
       streamRef.current?.getTracks().forEach((track) => track.stop())
@@ -504,6 +553,13 @@ export function ChatComposer() {
           </div>
         )}
         <div className="composer-actions">
+          {isRecording && (
+            <div className="audio-recording-status" role="status" aria-live="polite">
+              <span className="audio-recording-dot" aria-hidden="true" />
+              <span>Recording</span>
+              <time>{formatRecordingDuration(recordingDuration)}</time>
+            </div>
+          )}
           <VoiceConversation
             conversationId={activeConversationId}
             disabled={isDisabled}

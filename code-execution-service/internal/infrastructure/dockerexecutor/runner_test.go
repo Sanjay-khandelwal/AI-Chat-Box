@@ -84,7 +84,7 @@ func TestNewAcceptsAbsoluteContainerPaths(t *testing.T) {
 		SupportedLanguages:       []domain.Language{domain.Python},
 		Runtimes: map[domain.Language]Runtime{
 			domain.Python: {
-				Image:          "python:3.13-alpine",
+				Image:          "local/ai-chat-box-python:3.13-numpy-pandas",
 				SourceFilename: "main.py",
 				RunCommand:     []string{"python", "/workspace/main.py"},
 				Timeout:        time.Second,

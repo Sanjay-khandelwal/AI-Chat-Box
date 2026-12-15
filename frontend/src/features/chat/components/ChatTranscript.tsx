@@ -92,6 +92,7 @@ export function ChatTranscript({ messages, isSending, statusMessage }: ChatTrans
             content={message.content}
             attachments={message.attachments}
             uploadedFiles={message.uploadedFiles}
+            audio={message.audio}
           />
         )
       })}

@@ -11,6 +11,12 @@ export interface ChatReference {
 
 export type ChatRole = 'user' | 'assistant'
 
+export interface ChatAudioAttachment {
+  name: string
+  url: string
+  durationSeconds: number
+}
+
 export interface ChatConversationSummary {
   id: string
   title: string
@@ -32,6 +38,7 @@ export interface ChatMessage {
   content: string
   createdAt?: string
   attachments?: string[]
+  audio?: ChatAudioAttachment
   uploadedFiles?: File[]
   references?: ChatReference[]
   incomplete?: boolean

@@ -9,6 +9,7 @@ import {
 } from '../api/chatApi'
 import { getUsageSummary, type UsageSummary } from '../api/usageApi'
 import type {
+  ChatAudioAttachment,
   ChatConversation,
   ChatConversationSummary,
   ChatMessage,
@@ -23,6 +24,7 @@ function createMessage(
   attachments?: string[],
   references?: ChatReference[],
   uploadedFiles?: File[],
+  audio?: ChatAudioAttachment,
 ): ChatMessage {
   return {
     id: crypto.randomUUID(),
@@ -30,6 +32,7 @@ function createMessage(
     content,
     createdAt: new Date().toISOString(),
     attachments,
+    audio,
     uploadedFiles,
     references,
   }
@@ -77,6 +80,7 @@ interface ChatState {
     options?: {
       onChunk?: (text: string) => void
       onComplete?: (reply: string) => void
+      recording?: ChatAudioAttachment & { file: File }
     },
   ) => Promise<void>
   startVoiceTurn: (conversationId: string, transcript: string) => void
@@ -239,6 +243,13 @@ export const useChatStore = create<ChatState>()((set, get) => {
         documents.map((document) => document.name),
         undefined,
         documents,
+        options?.recording
+          ? {
+              name: options.recording.name,
+              url: options.recording.url,
+              durationSeconds: options.recording.durationSeconds,
+            }
+          : undefined,
       )
       const assistantMessage = createMessage('assistant', '')
       const updatedConversation: ChatConversation = {

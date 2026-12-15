@@ -1,22 +1,22 @@
 :root {
   font-family: 'Segoe UI', system-ui, sans-serif;
-  color: #17231f;
-  background: #f2f4f2;
+  color: #252a2f;
+  background: #f1f3f4;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
   --surface: #fff;
-  --surface-muted: #f7f8f7;
-  --line: #e3e8e4;
-  --ink: #17231f;
-  --muted: #748078;
-  --brand: #176b50;
-  --brand-dark: #10563f;
+  --surface-muted: #f6f8f8;
+  --line: #dde2e5;
+  --ink: #252a2f;
+  --muted: #78818a;
+  --brand: #557d8b;
+  --brand-dark: #3e6572;
   --danger: #a63232;
   --danger-bg: #fff0ef;
-  --shadow: 0 22px 65px rgb(22 46 34 / 9%);
+  --shadow: 0 22px 65px rgb(48 65 72 / 9%);
 }
 
 * {
@@ -76,7 +76,7 @@ a {
   padding: 28px 18px;
   border-right: 1px solid var(--line);
   overflow: hidden;
-  background: #f8faf8;
+  background: #f7f8f8;
 }
 
 .brand {
@@ -155,7 +155,7 @@ a {
 }
 
 .new-chat-button:hover:not(:disabled) {
-  background: #f3f8f4;
+  background: #edf1f2;
 }
 
 .conversation-list {
@@ -195,7 +195,7 @@ a {
 
 .conversation-select:hover:not(:disabled),
 .conversation-select-active {
-  background: #e8f2ec;
+  background: #e6edef;
   color: var(--brand-dark);
 }
 
@@ -332,12 +332,12 @@ a {
   gap: 16px;
   margin-top: 14px;
   padding: 16px;
-  border: 1px solid #dce8df;
+  border: 1px solid #dde2e5;
   border-radius: 16px;
   background:
-    radial-gradient(ellipse at 100% 0%, rgb(218 239 225 / 55%), transparent 58%),
-    linear-gradient(145deg, #fff 0%, #f6faf7 100%);
-  box-shadow: 0 8px 22px rgb(22 46 34 / 5%);
+    radial-gradient(ellipse at 100% 0%, rgb(166 194 204 / 30%), transparent 58%),
+    linear-gradient(145deg, #fff 0%, #f5f7f8 100%);
+  box-shadow: 0 8px 22px rgb(48 65 72 / 5%);
 }
 
 .credit-usage-header {
@@ -508,15 +508,15 @@ a {
 
 .sidebar-settings-link:hover,
 .sidebar-settings-link-active {
-  border-color: #c8ddd0;
-  background: #f0f7f2;
+  border-color: #cfd6da;
+  background: #edf1f2;
   color: var(--brand-dark);
 }
 
 .postgres-mcp-page {
   min-height: 100vh;
   padding: 24px;
-  background: #f2f4f2;
+  background: #f1f3f4;
 }
 
 .postgres-mcp-page-header {
@@ -997,8 +997,8 @@ a {
   place-items: center;
   padding: 24px;
   background:
-    radial-gradient(ellipse at 20% 5%, #e8f4ec 0, transparent 38%),
-    #f5f7f5;
+    radial-gradient(ellipse at 20% 5%, #e7eff2 0, transparent 38%),
+    #f4f5f6;
 }
 
 .auth-card {
@@ -1114,7 +1114,7 @@ a {
   gap: 16px;
   padding: 0 36px;
   border-bottom: 1px solid var(--line);
-  background: rgb(255 255 255 / 88%);
+  background: rgb(255 255 255 / 90%);
   backdrop-filter: blur(6px);
 }
 
@@ -1765,7 +1765,7 @@ a {
   flex: 0 0 30px;
   place-items: center;
   border-radius: 50%;
-  background: #eaf5ef;
+  background: #edf2f3;
   color: var(--brand-dark);
   font-size: 12px;
   font-weight: 700;
@@ -1791,7 +1791,7 @@ a {
   flex: 0 0 40px;
   place-items: center;
   border-radius: 50%;
-  background: #e4f1ff;
+  background: #edf2f3;
 }
 
 .assistant-avatar-robot svg {
@@ -1858,10 +1858,10 @@ a {
 .assistant-section-card,
 .message-references-card {
   padding: 13px 15px;
-  border: 1px solid #dce8f8;
+  border: 1px solid #dde2e5;
   border-radius: 12px;
-  background: #f5f8ff;
-  color: #29362f;
+  background: #f9fafb;
+  color: #303336;
   font-size: 14px;
   line-height: 1.65;
   overflow-wrap: anywhere;
@@ -1929,8 +1929,8 @@ a {
 .assistant-markdown :not(pre) > code {
   padding: 2px 5px;
   border-radius: 5px;
-  background: #e9eeeb;
-  color: #31443a;
+  background: #edf1f2;
+  color: #464a4d;
   font-family: Consolas, 'Courier New', monospace;
   font-size: 0.9em;
 }
@@ -2643,10 +2643,10 @@ a {
   position: relative;
   z-index: 3;
   padding: 6px 10px;
-  border: 1px solid #dce5de;
+  border: 1px solid #dde2e5;
   border-radius: 16px;
   background: #fff;
-  box-shadow: 0 8px 26px rgb(33 59 43 / 6%);
+  box-shadow: 0 8px 26px rgb(48 65 72 / 6%);
 }
 
 .composer textarea {
@@ -2689,7 +2689,7 @@ a {
 }
 
 .attach-button:hover {
-  background: #f3f8f4;
+  background: #edf1f2;
 }
 
 .document-hint {
@@ -2714,8 +2714,8 @@ a {
   gap: 6px;
   padding: 5px 8px;
   border-radius: 7px;
-  background: #edf5f0;
-  color: #405248;
+  background: #edf1f2;
+  color: #4d565b;
   font-size: 11px;
   overflow-wrap: anywhere;
 }
@@ -2853,6 +2853,99 @@ a {
   color: var(--brand-dark);
   font-size: 12px;
   font-weight: 700;
+}
+
+.audio-record-button[aria-pressed="true"] {
+  border-color: #e8aab1;
+  background: #fff1f2;
+  color: #b43e4b;
+  animation: audio-record-pulse 1.25s ease-in-out infinite;
+}
+
+.audio-recording-status {
+  display: inline-flex;
+  height: 36px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  border: 1px solid #edd0d4;
+  border-radius: 10px;
+  background: #fff8f8;
+  color: #7d4650;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.audio-recording-status time {
+  min-width: 34px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.audio-recording-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #c94f5b;
+  box-shadow: 0 0 0 4px rgb(201 79 91 / 12%);
+  animation: audio-record-dot 1s ease-in-out infinite alternate;
+}
+
+.message-recording {
+  display: grid;
+  grid-template-columns: 28px minmax(180px, 1fr) 38px;
+  max-width: 360px;
+  align-items: center;
+  gap: 8px;
+  margin: 7px 2px 0 auto;
+  padding: 7px 9px;
+  border: 1px solid #d5e5ff;
+  border-radius: 10px;
+  background: #f8fbff;
+  box-shadow: 0 4px 14px rgb(33 59 43 / 5%);
+}
+
+.message-recording-icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: #edf4ff;
+  color: #647fa7;
+}
+
+.message-recording-icon svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.message-recording audio {
+  width: 100%;
+  height: 34px;
+}
+
+.message-recording-duration {
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+@keyframes audio-record-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(185 62 75 / 8%); }
+  50% { box-shadow: 0 0 0 5px rgb(185 62 75 / 8%); }
+}
+
+@keyframes audio-record-dot {
+  from { opacity: 0.45; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 .audio-record-button svg {

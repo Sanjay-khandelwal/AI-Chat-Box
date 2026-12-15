@@ -30,6 +30,11 @@ func TestDockerExecutionFlowRunsSupportedLanguages(t *testing.T) {
 		want     string
 	}{
 		{language: domain.Python, source: "print('python-ok')", want: "python-ok"},
+		{
+			language: domain.Python,
+			source:   "import numpy as np\nimport pandas as pd\nprint('numpy-pandas-ok')",
+			want:     "numpy-pandas-ok",
+		},
 		{language: domain.JavaScript, source: "console.log('javascript-ok')", want: "javascript-ok"},
 		{
 			language: domain.Go,
