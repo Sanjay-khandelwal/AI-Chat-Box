@@ -43,7 +43,7 @@ func TestMigratePostgres(t *testing.T) {
 	for _, table := range []string{
 		"users", "sessions", "conversations", "messages",
 		"credit_periods", "credit_reservations", "credit_usage", "postgres_mcp_connections",
-		"google_sheets_service_accounts", "mcp_access_tokens",
+		"google_sheets_service_accounts", "mcp_access_tokens", "generated_documents",
 	} {
 		var exists bool
 		err := database.QueryRowContext(ctx, `
@@ -78,6 +78,24 @@ func TestMigratePostgres(t *testing.T) {
 	}
 	if user.ID == "" {
 		t.Fatal("PostgreSQL did not generate the user UUID")
+	}
+	generatedDocumentStore := NewGeneratedDocumentStore(database)
+	testGeneratedDocument := llm.GeneratedDocument{
+		ID:          "0123456789abcdef0123456789abcdef",
+		Name:        "project-report.pdf",
+		Format:      "pdf",
+		ContentType: "application/pdf",
+		Data:        []byte("%PDF-1.4 test"),
+	}
+	if err := generatedDocumentStore.Save(ctx, user.ID, "", testGeneratedDocument); err != nil {
+		t.Fatalf("save generated document: %v", err)
+	}
+	storedDocument, err := generatedDocumentStore.Get(ctx, user.ID, testGeneratedDocument.ID)
+	if err != nil || string(storedDocument.Data) != string(testGeneratedDocument.Data) {
+		t.Fatalf("load generated document: document=%+v err=%v", storedDocument, err)
+	}
+	if _, err := generatedDocumentStore.Get(ctx, "00000000-0000-0000-0000-000000000000", testGeneratedDocument.ID); !errors.Is(err, llm.ErrGeneratedDocumentNotFound) {
+		t.Fatalf("load another owner's generated document error = %v, want not found", err)
 	}
 	var initialAllowance, initialUsed, initialReserved int64
 	if err := database.QueryRowContext(ctx, `
@@ -191,12 +209,31 @@ func TestMigratePostgres(t *testing.T) {
 	if conversation.ID == "" {
 		t.Fatal("PostgreSQL did not generate the conversation UUID")
 	}
+	conversationDocument := llm.GeneratedDocument{
+		ID:             "fedcba9876543210fedcba9876543210",
+		ConversationID: conversation.ID,
+		Name:           "conversation-report.pdf",
+		Format:         "pdf",
+		ContentType:    "application/pdf",
+		Data:           []byte("%PDF-1.4 conversation"),
+	}
+	if err := generatedDocumentStore.Save(ctx, user.ID, conversation.ID, conversationDocument); err != nil {
+		t.Fatalf("save conversation generated document: %v", err)
+	}
+	storedConversationDocument, err := generatedDocumentStore.Get(ctx, user.ID, conversationDocument.ID)
+	if err != nil || storedConversationDocument.ConversationID != conversation.ID {
+		t.Fatalf("load conversation generated document: document=%+v err=%v", storedConversationDocument, err)
+	}
 	message := conversationdomain.Message{
 		Role:        conversationdomain.UserRole,
 		Content:     "  first   persisted message ",
 		Attachments: []string{"document.pdf"},
 		References:  []llm.Reference{{ID: "ref-1", Name: "document.pdf", Location: "page 1"}},
-		CreatedAt:   now.Add(time.Minute),
+		Documents: []conversationdomain.Document{{
+			ID: conversationDocument.ID, ConversationID: conversation.ID,
+			Name: conversationDocument.Name, Format: conversationDocument.Format,
+		}},
+		CreatedAt: now.Add(time.Minute),
 	}
 	if err := conversationRepository.AppendMessage(ctx, user.ID, conversation.ID, message); err != nil {
 		t.Fatalf("append conversation message: %v", err)
@@ -211,11 +248,13 @@ func TestMigratePostgres(t *testing.T) {
 	if persisted.Messages[0].ID == "" {
 		t.Fatal("PostgreSQL did not generate the message UUID")
 	}
-	if len(persisted.Messages[0].Attachments) != 1 || len(persisted.Messages[0].References) != 1 {
+	if len(persisted.Messages[0].Attachments) != 1 || len(persisted.Messages[0].References) != 1 ||
+		len(persisted.Messages[0].Documents) != 1 {
 		t.Fatalf("message JSON fields were not restored: %+v", persisted.Messages[0])
 	}
 	if persisted.Messages[0].Attachments[0] != message.Attachments[0] ||
-		persisted.Messages[0].References[0] != message.References[0] {
+		persisted.Messages[0].References[0] != message.References[0] ||
+		persisted.Messages[0].Documents[0] != message.Documents[0] {
 		t.Fatalf("message JSON fields were not preserved: %+v", persisted.Messages[0])
 	}
 	for index := 1; index < conversationdomain.MaxMessages; index++ {

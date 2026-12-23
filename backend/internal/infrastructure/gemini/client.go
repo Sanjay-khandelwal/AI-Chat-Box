@@ -10,15 +10,16 @@ import (
 )
 
 type GeminiClient struct {
-	apiKey            string
-	httpClient        *http.Client
-	model             string
-	endpoint          string
-	streamURL         string
-	embeddingEndpoint string
-	embeddingModel    string
-	toolProvider      llm.ToolProvider
-	imageToolProvider llm.ToolProvider
+	apiKey               string
+	httpClient           *http.Client
+	model                string
+	endpoint             string
+	streamURL            string
+	embeddingEndpoint    string
+	embeddingModel       string
+	toolProvider         llm.ToolProvider
+	imageToolProvider    llm.ToolProvider
+	documentToolProvider llm.ToolProvider
 }
 
 func NewGeminiClient(apiKey, model string, timeout time.Duration, embeddingModels ...string) *GeminiClient {
@@ -72,5 +73,26 @@ func NewGeminiClientWithImageTool(
 		toolProvider,
 	)
 	client.imageToolProvider = imageToolProvider
+	return client
+}
+
+func NewGeminiClientWithDocumentTool(
+	apiKey string,
+	model string,
+	timeout time.Duration,
+	embeddingModel string,
+	toolProvider llm.ToolProvider,
+	imageToolProvider llm.ToolProvider,
+	documentToolProvider llm.ToolProvider,
+) *GeminiClient {
+	client := NewGeminiClientWithImageTool(
+		apiKey,
+		model,
+		timeout,
+		embeddingModel,
+		toolProvider,
+		imageToolProvider,
+	)
+	client.documentToolProvider = documentToolProvider
 	return client
 }

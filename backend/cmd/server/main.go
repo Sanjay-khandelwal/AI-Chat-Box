@@ -13,6 +13,7 @@ import (
 	"ai-chat-box/internal/application/chat"
 	applicationcodeexecution "ai-chat-box/internal/application/codeexecution"
 	applicationconversation "ai-chat-box/internal/application/conversation"
+	applicationdocument "ai-chat-box/internal/application/document"
 	applicationgooglesheets "ai-chat-box/internal/application/googlesheets"
 	applicationimage "ai-chat-box/internal/application/image"
 	applicationmcpaccess "ai-chat-box/internal/application/mcpaccess"
@@ -116,20 +117,30 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("configure image generation tool: %w", err)
 	}
-	generator := gemini.NewGeminiClientWithImageTool(
+	documentGenerator, err := applicationdocument.NewGenerator(
+		postgres.NewGeneratedDocumentStore(database),
+	)
+	if err != nil {
+		return fmt.Errorf("configure generated document storage: %w", err)
+	}
+	geminiClient := gemini.NewGeminiClientWithDocumentTool(
 		cfg.LLMConfig.GeminiAPIKey,
 		cfg.LLMConfig.GeminiModel,
 		cfg.LLMConfig.Timeout,
 		cfg.LLMConfig.GeminiEmbeddingModel,
 		toolProvider,
 		imageTool,
+		documentGenerator,
 	)
+	responder := llm.Responder(geminiClient)
+	embedder := llm.Embedder(geminiClient)
+	modelName := cfg.LLMConfig.GeminiModel
 	usageService := applicationusage.NewService(postgres.NewUsageRepository(database))
 	settingsRepository := postgres.NewSettingsRepository(database)
 	settingsService := applicationsettings.NewService(settingsRepository)
 	documentExtractor := infrastructuredocument.NewExtractor()
 	ragService := applicationrag.NewService(
-		generator,
+		embedder,
 		documentExtractor,
 		postgres.NewVectorStore(database),
 	)
@@ -137,30 +148,32 @@ func run() error {
 	conversationService := applicationconversation.NewService(postgres.NewConversationRepository(database))
 	var chatService chat.Service
 	if toolProvider != nil {
-		chatService = chat.NewServiceWithMCPAccess(
-			generator,
+		chatService = chat.NewServiceWithDocumentGenerator(
+			responder,
 			cfg.LLMConfig.SystemPrompt,
 			settingsService,
 			ragService,
 			conversationService,
 			usageService,
-			cfg.LLMConfig.GeminiModel,
+			modelName,
 			postgresMCPAccess,
 			googleSheetsService,
 			imageGenerator,
+			documentGenerator,
 		)
 	} else {
-		chatService = chat.NewServiceWithMCPAccess(
-			generator,
+		chatService = chat.NewServiceWithDocumentGenerator(
+			responder,
 			cfg.LLMConfig.SystemPrompt,
 			settingsService,
 			ragService,
 			conversationService,
 			usageService,
-			cfg.LLMConfig.GeminiModel,
+			modelName,
 			postgresMCPAccess,
 			nil,
 			imageGenerator,
+			documentGenerator,
 		)
 	}
 	authHandler := httpapi.NewAuthHandler(authService, logger, cfg.AuthCookieSecure)
@@ -207,6 +220,7 @@ func run() error {
 	)
 	mcpAccessHandler := httpapi.NewMCPAccessHandler(mcpAccessService, cfg.MCPServerURL, logger)
 	imageHandler := httpapi.NewImageHandler(imageGenerator)
+	documentHandler := httpapi.NewDocumentHandler(documentGenerator, logger)
 	codeExecutionService := applicationcodeexecution.NewService(
 		infrastructurecodeexecution.NewClient(cfg.CodeExecution),
 		cfg.CodeExecution.Execution.SupportedLanguages,
@@ -236,6 +250,7 @@ func run() error {
 		cfg.CORSAllowedOrigins,
 		logger,
 		voiceHandler,
+		documentHandler,
 	)
 
 	server := &http.Server{

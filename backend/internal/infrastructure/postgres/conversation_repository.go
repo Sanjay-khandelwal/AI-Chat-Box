@@ -135,7 +135,7 @@ func (repository *ConversationRepository) Get(
 	}
 
 	rows, err := repository.database.QueryContext(ctx, `
-		SELECT id, role, content, attachments, source_references, incomplete, created_at
+		SELECT id, role, content, attachments, source_references, generated_documents, incomplete, created_at
 		FROM messages
 		WHERE conversation_id = $1
 		ORDER BY created_at, id`, conversationID)
@@ -147,13 +147,14 @@ func (repository *ConversationRepository) Get(
 	conversation.Messages = make([]domain.Message, 0)
 	for rows.Next() {
 		var message domain.Message
-		var attachments, references []byte
+		var attachments, references, documents []byte
 		if err := rows.Scan(
 			&message.ID,
 			&message.Role,
 			&message.Content,
 			&attachments,
 			&references,
+			&documents,
 			&message.Incomplete,
 			&message.CreatedAt,
 		); err != nil {
@@ -164,6 +165,9 @@ func (repository *ConversationRepository) Get(
 		}
 		if err := json.Unmarshal(references, &message.References); err != nil {
 			return domain.Conversation{}, fmt.Errorf("decode message references: %w", err)
+		}
+		if err := json.Unmarshal(documents, &message.Documents); err != nil {
+			return domain.Conversation{}, fmt.Errorf("decode generated document references: %w", err)
 		}
 		conversation.Messages = append(conversation.Messages, message)
 	}
@@ -227,16 +231,22 @@ func (repository *ConversationRepository) AppendMessage(
 		if err != nil {
 			return fmt.Errorf("encode message references: %w", err)
 		}
+		documents, err := json.Marshal(message.Documents)
+		if err != nil {
+			return fmt.Errorf("encode generated document references: %w", err)
+		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO messages (
-				conversation_id, role, content, attachments, source_references, incomplete, created_at
+				conversation_id, role, content, attachments, source_references,
+				generated_documents, incomplete, created_at
 			)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 			conversationID,
 			message.Role,
 			message.Content,
 			string(attachments),
 			string(references),
+			string(documents),
 			message.Incomplete,
 			message.CreatedAt,
 		); err != nil {

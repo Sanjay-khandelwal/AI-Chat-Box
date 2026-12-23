@@ -1,12 +1,21 @@
 export interface ChatResponse {
   reply: string
   references: ChatReference[]
+  documents: ChatDocument[]
 }
 
 export interface ChatReference {
   id: string
   name: string
   location: string
+}
+
+export interface ChatDocument {
+  id: string
+  conversationId: string
+  name: string
+  format: string
+  url: string
 }
 
 export type ChatRole = 'user' | 'assistant'
@@ -41,5 +50,6 @@ export interface ChatMessage {
   audio?: ChatAudioAttachment
   uploadedFiles?: File[]
   references?: ChatReference[]
+  documents?: ChatDocument[]
   incomplete?: boolean
 }

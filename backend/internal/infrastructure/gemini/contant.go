@@ -38,6 +38,7 @@ func (client *GeminiClient) Respond(ctx context.Context, prompt llm.Prompt) (llm
 	var inputTokens, outputTokens int64
 	totalToolCalls := 0
 	executedGoogleSheetsWrites := 0
+	var documents []llm.GeneratedDocument
 
 	for round := 0; ; round++ {
 		result, err := client.generateContent(ctx, prompt, contents, tools)
@@ -58,7 +59,8 @@ func (client *GeminiClient) Respond(ctx context.Context, prompt llm.Prompt) (llm
 				return responseWithUsage(inputTokens, outputTokens), errors.New("Gemini returned no generated text")
 			}
 			return llm.Response{
-				Text: reply,
+				Text:      reply,
+				Documents: documents,
 				Usage: llm.TokenUsage{
 					InputTokens:  inputTokens,
 					OutputTokens: outputTokens,
@@ -103,18 +105,36 @@ func (client *GeminiClient) Respond(ctx context.Context, prompt llm.Prompt) (llm
 			if !ok {
 				return responseWithUsage(inputTokens, outputTokens), fmt.Errorf("Gemini requested an unlisted tool %q", call.Name)
 			}
-			toolResult, err := provider.CallTool(
-				ctx,
-				providerUserID,
-				call.Name,
-				call.Args,
-			)
+			if call.Name == "generate_document" && prompt.OnStatus != nil {
+				if err := prompt.OnStatus(documentGenerationStatus(call.Args)); err != nil {
+					return responseWithUsage(inputTokens, outputTokens), fmt.Errorf("report document generation status: %w", err)
+				}
+			}
+			var toolResult llm.ToolResult
+			if documentProvider, ok := provider.(llm.ConversationDocumentToolProvider); ok &&
+				call.Name == "generate_document" {
+				toolResult, err = documentProvider.CallToolInConversation(
+					ctx,
+					providerUserID,
+					prompt.DocumentConversationID,
+					call.Name,
+					call.Args,
+				)
+			} else {
+				toolResult, err = provider.CallTool(ctx, providerUserID, call.Name, call.Args)
+			}
 			if err != nil {
 				return responseWithUsage(inputTokens, outputTokens), fmt.Errorf("execute MCP tool %q: %w", call.Name, err)
 			}
+
 			response, err := functionResponsePayload(toolResult)
 			if err != nil {
 				return responseWithUsage(inputTokens, outputTokens), fmt.Errorf("encode MCP tool response: %w", err)
+			}
+			if call.Name == "generate_document" {
+				if document := generatedDocumentFromToolResponse(response); document.ID != "" {
+					documents = append(documents, document)
+				}
 			}
 			toolResponses = append(toolResponses, geminiPart{
 				FunctionResponse: &geminiFunctionResponse{
@@ -140,6 +160,28 @@ func (client *GeminiClient) Respond(ctx context.Context, prompt llm.Prompt) (llm
 	}
 }
 
+func documentGenerationStatus(arguments json.RawMessage) string {
+	var input struct {
+		Title  string `json:"title"`
+		Format string `json:"format"`
+	}
+	if err := json.Unmarshal(arguments, &input); err != nil {
+		return "Generating document..."
+	}
+	title := strings.TrimSpace(input.Title)
+	format := strings.ToLower(strings.TrimSpace(input.Format))
+	if format == "markdown" {
+		format = "md"
+	}
+	if title == "" {
+		return "Generating document..."
+	}
+	if format != "" {
+		return "Generating document: " + title + "." + format
+	}
+	return "Generating document: " + title
+}
+
 func (client *GeminiClient) Stream(
 	ctx context.Context,
 	prompt llm.Prompt,
@@ -149,7 +191,8 @@ func (client *GeminiClient) Stream(
 		return llm.Response{}, errors.New("Gemini stream callback is required")
 	}
 	if (prompt.MCPUserID != "" && client.toolProvider != nil) ||
-		(prompt.ImageUserID != "" && client.imageToolProvider != nil) {
+		(prompt.ImageUserID != "" && client.imageToolProvider != nil) ||
+		(prompt.DocumentUserID != "" && client.documentToolProvider != nil) {
 		result, err := client.Respond(ctx, prompt)
 		if err != nil {
 			return llm.Response{}, err
@@ -267,6 +310,30 @@ func responseWithUsage(inputTokens, outputTokens int64) llm.Response {
 	}}
 }
 
+func generatedDocumentFromToolResponse(response json.RawMessage) llm.GeneratedDocument {
+	var payload struct {
+		DocumentURL    string `json:"documentUrl"`
+		ConversationID string `json:"conversationId"`
+		Name           string `json:"name"`
+		Format         string `json:"format"`
+	}
+	if err := json.Unmarshal(response, &payload); err != nil {
+		return llm.GeneratedDocument{}
+	}
+	const prefix = "/documents/"
+	if !strings.HasPrefix(payload.DocumentURL, prefix) {
+		return llm.GeneratedDocument{}
+	}
+	id := strings.TrimPrefix(payload.DocumentURL, prefix)
+	if id == "" {
+		return llm.GeneratedDocument{}
+	}
+	return llm.GeneratedDocument{
+		ID: id, ConversationID: payload.ConversationID,
+		Name: payload.Name, Format: payload.Format,
+	}
+}
+
 func (client *GeminiClient) newRequest(ctx context.Context, endpoint string, prompt llm.Prompt) (*http.Request, error) {
 	payload := requestPayload(prompt)
 	payload.GenerationConfig = &geminiGenerationConfig{
@@ -367,6 +434,13 @@ func (client *GeminiClient) toolsForPrompt(ctx context.Context, prompt llm.Promp
 		}
 		tools = append(tools, imageTools...)
 	}
+	if prompt.DocumentUserID != "" && client.documentToolProvider != nil {
+		documentTools, err := client.documentToolProvider.ListTools(ctx, prompt.DocumentUserID)
+		if err != nil {
+			return nil, fmt.Errorf("load document tools: %w", err)
+		}
+		tools = append(tools, documentTools...)
+	}
 	seen := make(map[string]struct{}, len(tools))
 	for index := range tools {
 		tool := &tools[index]
@@ -407,6 +481,16 @@ func (client *GeminiClient) toolProviderForCall(
 			for _, tool := range tools {
 				if tool.Name == toolName {
 					return client.imageToolProvider, prompt.ImageUserID, true
+				}
+			}
+		}
+	}
+	if prompt.DocumentUserID != "" && client.documentToolProvider != nil {
+		tools, err := client.documentToolProvider.ListTools(ctx, prompt.DocumentUserID)
+		if err == nil {
+			for _, tool := range tools {
+				if tool.Name == toolName {
+					return client.documentToolProvider, prompt.DocumentUserID, true
 				}
 			}
 		}

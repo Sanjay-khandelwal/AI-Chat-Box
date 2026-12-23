@@ -65,6 +65,7 @@ type service struct {
 	tokenCounter      llm.TokenCounter
 	postgresMCP       postgresMCPAccess
 	googleSheetsMCP   googleSheetsMCPAccess
+	documentGenerator llm.DocumentGenerator
 	model             string
 }
 
@@ -115,6 +116,31 @@ func NewServiceWithMCPAccess(
 	}
 	if len(imageGenerators) > 0 {
 		current.imageGenerator = imageGenerators[0]
+	}
+	if counter, ok := responder.(llm.TokenCounter); ok {
+		current.tokenCounter = counter
+	}
+	return current
+}
+
+func NewServiceWithDocumentGenerator(
+	responder llm.Responder,
+	systemPrompt string,
+	systemPromptStore systemPromptStore,
+	documentContext documentContext,
+	conversations conversationStore,
+	usageService applicationusage.Service,
+	model string,
+	postgresAccess postgresMCPAccess,
+	googleSheetsAccess googleSheetsMCPAccess,
+	imageGenerator llm.ImageGenerator,
+	documentGenerator llm.DocumentGenerator,
+) Service {
+	current := &service{
+		responder: responder, systemPrompt: systemPrompt, systemPromptStore: systemPromptStore,
+		documentContext: documentContext, conversations: conversations, usage: usageService,
+		model: model, postgresMCP: postgresAccess, googleSheetsMCP: googleSheetsAccess,
+		imageGenerator: imageGenerator, documentGenerator: documentGenerator,
 	}
 	if counter, ok := responder.(llm.TokenCounter); ok {
 		current.tokenCounter = counter
@@ -188,10 +214,18 @@ func (service *service) StreamInConversation(
 		}
 		return llm.Response{}, streamErr
 	}
+	documents := make([]conversationdomain.Document, 0, len(response.Documents))
+	for _, document := range response.Documents {
+		documents = append(documents, conversationdomain.Document{
+			ID: document.ID, ConversationID: document.ConversationID,
+			Name: document.Name, Format: document.Format,
+		})
+	}
 	if err := service.conversations.AddMessage(ctx, userID, conversationID, conversationdomain.Message{
 		Role:       conversationdomain.AssistantRole,
 		Content:    response.Text,
 		References: response.References,
+		Documents:  documents,
 	}); err != nil {
 		return llm.Response{}, fmt.Errorf("store assistant message: %w", err)
 	}
@@ -428,7 +462,14 @@ func (service *service) preparePrompt(
 	prompt.ImageUserID = ""
 	prompt.MCPWriteConfirmedTool = ""
 	prompt.MCPWriteConfirmedArgs = nil
+	prompt.DocumentUserID = ""
+	prompt.DocumentConversationID = conversationID
 	prompt.EnsureUsageBudget = nil
+	if userID != "" && service.documentGenerator != nil {
+		prompt.DocumentUserID = userID
+		prompt.SystemInstruction += "\n\nFor document-generation requests, call the generate_document tool exactly once. Create polished, task-specific content in Markdown with a clear title, a concise executive summary when appropriate, logical sections, numbered actionable steps for procedures, and a conclusion or next steps when useful. Do not provide only an outline, short list, or fragments: explain the context and key concepts before recommendations, explain why steps matter and their expected outcomes, define acronyms and technical terms on first use, and use complete sentences with examples where helpful. Cover the user's requested scope fully; for a roadmap, include useful phases, topic areas, practice, checkpoints, and example questions when relevant, without inventing unsupported timelines. Include assumptions, limitations, and references only when relevant; never invent facts or add boilerplate sections that do not fit. Make the content complete enough to stand on its own. Choose a clear title and the requested docx, pdf, or md format. For ordinary PDF/DOCX documents, set documentType to document, choose a style matching the subject and audience, and write a concise subtitle paragraph so the themed cover panel has useful front-page context. Choose technical for engineering or architecture, editorial for guides and learning material, minimal for short memos, and professional for business reports and proposals. Use one consistent theme throughout. Add a diagram only when the user asks or it materially clarifies a workflow or architecture; represent it as a top-to-bottom Mermaid flowchart with at most eight concise sequential nodes in a fenced mermaid block, without branches or edge labels, so it renders as a visual diagram in PDF and DOCX. Do not add decorative filler diagrams. Never copy internal attachment markers such as #attachment:Pasted Image into a document; use relevant visible image information as prose instead of printing the marker. For a resume or CV, set documentType to resume and use the requested PDF or DOCX format; structure it as a concise, single-column, ATS-readable professional resume with the candidate name and contact line, a targeted summary, skills, experience, education, and relevant projects or certifications when supported by the user's information. Format the Markdown with the candidate name as the first heading, one contact-details paragraph separated by vertical bars, section headings, company names as subheadings followed by role/location/date lines, and concise achievement bullets; group skills by category. Use strong accomplishment-focused bullets and role-relevant keywords; for Amazon-targeted roles, reflect Leadership Principles only where supported by real examples. Never invent employers, dates, credentials, contact details, skills, or metrics; use clear placeholders for missing facts rather than fabricating them. Do not add an extra cover page, graphics, tables, or columns to a resume. After the tool succeeds, briefly confirm completion and include its exact documentUrl as a Markdown link using the returned filename."
+		prompt.SystemInstruction += "\n\nFor resume documents, remove internal source citations such as [D1] and [D2]; preserve real user-provided links."
+	}
 	if userID != "" && service.imageGenerator != nil {
 		prompt.ImageUserID = userID
 		prompt.SystemInstruction += "\n\nFor image-generation requests, call the generate_image tool exactly once with a detailed prompt. After the tool returns, reply with the exact image URL as Markdown: ![Generated image](imageUrl). Do not describe the image as generated before the tool succeeds."

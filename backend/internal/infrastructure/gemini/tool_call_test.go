@@ -13,10 +13,21 @@ import (
 )
 
 type fakeToolProvider struct {
-	calledName string
-	calledArgs json.RawMessage
-	callCount  int
-	tools      []llm.Tool
+	calledName     string
+	calledArgs     json.RawMessage
+	callCount      int
+	tools          []llm.Tool
+	response       json.RawMessage
+	conversationID string
+}
+
+func (provider *fakeToolProvider) CallToolInConversation(
+	ctx context.Context,
+	userID, conversationID, name string,
+	arguments json.RawMessage,
+) (llm.ToolResult, error) {
+	provider.conversationID = conversationID
+	return provider.CallTool(ctx, userID, name, arguments)
 }
 
 func (provider *fakeToolProvider) ListTools(context.Context, string) ([]llm.Tool, error) {
@@ -39,6 +50,9 @@ func (provider *fakeToolProvider) CallTool(
 	provider.calledName = name
 	provider.calledArgs = append(json.RawMessage(nil), arguments...)
 	provider.callCount++
+	if len(provider.response) > 0 {
+		return llm.ToolResult{Response: provider.response}, nil
+	}
 	return llm.ToolResult{
 		Response: json.RawMessage(`{"tables":["customers"]}`),
 	}, nil
@@ -142,6 +156,78 @@ func TestRespondInvokesPostgresMCPFunctionAndContinuesGeneration(t *testing.T) {
 	part, ok := parts[0].(map[string]any)
 	if !ok || part["functionResponse"] == nil {
 		t.Fatalf("tool response part = %#v", parts[0])
+	}
+}
+
+func TestRespondInvokesDocumentToolAndReturnsDocumentCard(t *testing.T) {
+	var requestCount int
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requestCount++
+		writer.Header().Set("Content-Type", "application/json")
+		if requestCount == 1 {
+			_, _ = writer.Write([]byte(`{
+				"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"generate_document","args":{"title":"Project Report","content":"# Summary\n\nGemini created this report.","format":"pdf"}}}]}}],
+				"usageMetadata":{"promptTokenCount":20,"candidatesTokenCount":5}
+			}`))
+			return
+		}
+		_, _ = writer.Write([]byte(`{
+			"candidates":[{"content":{"role":"model","parts":[{"text":"[Download project-report.pdf](/documents/test-document-id)"}]}}],
+			"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":10}
+		}`))
+	}))
+	defer server.Close()
+
+	documentProvider := &fakeToolProvider{
+		tools: []llm.Tool{{
+			Name:        "generate_document",
+			Description: "Create a downloadable document.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"title":{"type":"string"},"content":{"type":"string"},"format":{"type":"string"}},"required":["title","content","format"]}`),
+		}},
+		response: json.RawMessage(`{"documentUrl":"/documents/test-document-id","conversationId":"conversation-123","name":"project-report.pdf","format":"pdf"}`),
+	}
+	client := NewGeminiClientWithDocumentTool(
+		"test-key",
+		"test-model",
+		time.Second,
+		"",
+		nil,
+		nil,
+		documentProvider,
+	)
+	client.endpoint = server.URL + "/models/test-model:generateContent"
+	client.httpClient = server.Client()
+
+	var generationStatus string
+	response, err := client.Respond(context.Background(), llm.Prompt{
+		Text:                   "Generate a PDF project report",
+		DocumentUserID:         "user-123",
+		DocumentConversationID: "conversation-123",
+		OnStatus: func(status string) error {
+			generationStatus = status
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("Respond() error = %v", err)
+	}
+	if documentProvider.calledName != "generate_document" {
+		t.Fatalf("tool call = %q, want generate_document", documentProvider.calledName)
+	}
+	if documentProvider.conversationID != "conversation-123" {
+		t.Fatalf("document conversation ID = %q", documentProvider.conversationID)
+	}
+	if generationStatus != "Generating document: Project Report.pdf" {
+		t.Fatalf("document generation status = %q", generationStatus)
+	}
+	if len(response.Documents) != 1 {
+		t.Fatalf("generated documents = %d, want 1", len(response.Documents))
+	}
+	if response.Documents[0].ID != "test-document-id" ||
+		response.Documents[0].ConversationID != "conversation-123" ||
+		response.Documents[0].Name != "project-report.pdf" ||
+		response.Documents[0].Format != "pdf" {
+		t.Fatalf("generated document = %+v", response.Documents[0])
 	}
 }
 

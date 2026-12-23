@@ -25,7 +25,7 @@ func NewRouter(
 	codeExecutionHandler *CodeExecutionHandler,
 	allowedOrigins []string,
 	logger *slog.Logger,
-	voiceHandlers ...*VoiceHandler,
+	handlers ...any,
 ) *gin.Engine {
 	router := gin.Default()
 	router.Use(middleware.CORS(allowedOrigins))
@@ -34,6 +34,16 @@ func NewRouter(
 	})
 	if imageHandler != nil {
 		router.GET("/images/:imageID", imageHandler.Serve)
+	}
+	var voiceHandler *VoiceHandler
+	var documentHandler *DocumentHandler
+	for _, handler := range handlers {
+		switch typed := handler.(type) {
+		case *VoiceHandler:
+			voiceHandler = typed
+		case *DocumentHandler:
+			documentHandler = typed
+		}
 	}
 	router.POST("/auth/register", authHandler.Register)
 	router.POST("/auth/login", authHandler.Login)
@@ -44,14 +54,17 @@ func NewRouter(
 
 	authenticated := router.Group("")
 	authenticated.Use(middleware.RequireAuthentication(authenticator, logger))
+	if documentHandler != nil {
+		authenticated.GET("/documents/:documentID", documentHandler.Serve)
+	}
 	authenticated.POST("/chat", chatHandler.Handle)
 	authenticated.POST("/chat/stream", chatHandler.Stream)
 	authenticated.POST("/audio/transcriptions", audioHandler.Transcribe)
-	if len(voiceHandlers) > 0 && voiceHandlers[0] != nil {
-		authenticated.GET("/voice/ws", voiceHandlers[0].WebSocket)
-		authenticated.GET("/voice/options", voiceHandlers[0].Options)
-		authenticated.POST("/voice/preview", voiceHandlers[0].Preview)
-		authenticated.POST("/voice/synthesize", voiceHandlers[0].Synthesize)
+	if voiceHandler != nil {
+		authenticated.GET("/voice/ws", voiceHandler.WebSocket)
+		authenticated.GET("/voice/options", voiceHandler.Options)
+		authenticated.POST("/voice/preview", voiceHandler.Preview)
+		authenticated.POST("/voice/synthesize", voiceHandler.Synthesize)
 	}
 	authenticated.GET("/conversations", conversationHandler.List)
 	authenticated.POST("/conversations", conversationHandler.Create)

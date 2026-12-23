@@ -69,6 +69,14 @@ export function ChatTranscript({ messages, isSending, statusMessage }: ChatTrans
     isWaitingForFirstChunk &&
     precedingMessage?.role === 'user' &&
     /^\/image(?:\s|$)/i.test(precedingMessage.content.trim())
+  const isGeneratingDocument =
+    isSending &&
+    (statusMessage?.startsWith('Generating document:') === true ||
+      (isWaitingForFirstChunk &&
+        precedingMessage?.role === 'user' &&
+        /(pdf|docx|word document|markdown document|generate document|create document|make document)/i.test(
+          precedingMessage.content.trim(),
+        )))
 
   return (
     <section className="transcript" aria-label="Conversation" aria-live="polite">
@@ -82,6 +90,7 @@ export function ChatTranscript({ messages, isSending, statusMessage }: ChatTrans
               key={message.id}
               content={message.content}
               references={message.references}
+              documents={message.documents}
               uploadedFiles={uploadedFiles}
             />
           )
@@ -120,7 +129,41 @@ export function ChatTranscript({ messages, isSending, statusMessage }: ChatTrans
           </div>
         </div>
       )}
-      {isSending && isWaitingForFirstChunk && !isGeneratingImage && (
+      {isGeneratingDocument && (
+        <div className="message-row message-row-assistant" role="status" aria-live="polite">
+          <div className="message-avatar message-avatar-assistant" role="img" aria-label="AI assistant">
+            <span className="assistant-avatar-robot">
+              <RobotAvatarIcon />
+            </span>
+          </div>
+          <div className="message-content document-generation-content">
+            <div className="document-generation-card">
+              <div className="document-generation-preview" aria-hidden="true">
+                <span className="document-page document-page-back" />
+                <span className="document-page document-page-front">
+                  <span />
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                <span className="document-generation-shimmer" />
+              </div>
+              <div className="document-generation-caption">
+                <span className="document-generation-spinner" aria-hidden="true" />
+                <div>
+                  <strong>
+                    {statusMessage?.startsWith('Generating document:')
+                      ? statusMessage.replace('Generating document: ', '')
+                      : statusMessage || 'Preparing your document'}
+                  </strong>
+                  <p>Formatting the content and preparing a download.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {isSending && isWaitingForFirstChunk && !isGeneratingImage && !isGeneratingDocument && (
         <p className="typing-indicator">{statusMessage || 'Assistant is thinking…'}</p>
       )}
       <div ref={bottomRef} />

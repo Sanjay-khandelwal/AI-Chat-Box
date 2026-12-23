@@ -42,7 +42,6 @@ func loadLLMConfig() (LLMConfig, error) {
 	if apiKey == "" {
 		return LLMConfig{}, errors.New("GEMINI_API_KEY is required")
 	}
-
 	model := os.Getenv("GEMINI_MODEL")
 	if model == "" {
 		return LLMConfig{}, errors.New("GEMINI_MODEL is required")

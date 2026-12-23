@@ -9,6 +9,14 @@ type ChatResponse struct {
 	References []ChatReference `json:"references"`
 }
 
+type ChatDocument struct {
+	ID             string `json:"id"`
+	ConversationID string `json:"conversationId"`
+	Name           string `json:"name"`
+	Format         string `json:"format"`
+	URL            string `json:"url"`
+}
+
 type ChatReference struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
@@ -32,6 +40,7 @@ type ConversationMessageResponse struct {
 	Content     string          `json:"content"`
 	Attachments []string        `json:"attachments,omitempty"`
 	References  []ChatReference `json:"references,omitempty"`
+	Documents   []ChatDocument  `json:"documents,omitempty"`
 	Incomplete  bool            `json:"incomplete,omitempty"`
 	CreatedAt   string          `json:"createdAt"`
 }

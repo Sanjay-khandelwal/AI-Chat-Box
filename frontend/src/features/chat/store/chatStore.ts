@@ -301,6 +301,7 @@ export const useChatStore = create<ChatState>()((set, get) => {
           ...assistantMessage,
           content: response.reply,
           references: response.references,
+          documents: response.documents,
         }
         options?.onComplete?.(response.reply)
         set((current) => {

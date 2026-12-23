@@ -35,8 +35,16 @@ type Message struct {
 	Content     string
 	Attachments []string
 	References  []llm.Reference
+	Documents   []Document
 	Incomplete  bool
 	CreatedAt   time.Time
+}
+
+type Document struct {
+	ID             string
+	ConversationID string
+	Name           string
+	Format         string
 }
 
 type Summary struct {

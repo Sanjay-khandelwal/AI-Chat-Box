@@ -10,6 +10,7 @@ import type {
   ChatConversation,
   ChatConversationSummary,
   ChatConversationsResponse,
+  ChatDocument,
   ChatReference,
   ChatResponse,
 } from '../model/chat'
@@ -25,6 +26,16 @@ function isChatReference(value: unknown): value is ChatReference {
     typeof value.id === 'string' &&
     typeof value.name === 'string' &&
     typeof value.location === 'string'
+  )
+}
+
+function isChatDocument(value: unknown): value is ChatDocument {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.format === 'string' &&
+    typeof value.url === 'string'
   )
 }
 
@@ -65,6 +76,8 @@ function isConversation(value: unknown): value is ChatConversation {
         (Array.isArray(message.attachments) && message.attachments.every((item) => typeof item === 'string'))) &&
       (message.references === undefined ||
         (Array.isArray(message.references) && message.references.every(isChatReference))) &&
+      (message.documents === undefined ||
+        (Array.isArray(message.documents) && message.documents.every(isChatDocument))) &&
       (message.incomplete === undefined || typeof message.incomplete === 'boolean'),
     )
   )
@@ -112,6 +125,7 @@ export async function streamChatMessage(
 
   let reply = ''
   let references: ChatReference[] = []
+  let generatedDocuments: ChatDocument[] = []
   let completed = false
   await postEventStream(
     `/conversations/${encodeURIComponent(conversationId)}/messages/stream`,
@@ -136,7 +150,12 @@ export async function streamChatMessage(
           if (!Array.isArray(payload.references) || !payload.references.every(isChatReference)) {
             throw new ApiError('The server returned invalid source references.')
           }
+          if (payload.documents !== undefined &&
+              (!Array.isArray(payload.documents) || !payload.documents.every(isChatDocument))) {
+            throw new ApiError('The server returned invalid generated documents.')
+          }
           references = payload.references
+          generatedDocuments = Array.isArray(payload.documents) ? payload.documents : []
           completed = true
           break
         case 'error':
@@ -153,5 +172,5 @@ export async function streamChatMessage(
   if (!completed) {
     throw new ApiError('The server stream ended before the response was complete.')
   }
-  return { reply, references }
+  return { reply, references, documents: generatedDocuments }
 }
