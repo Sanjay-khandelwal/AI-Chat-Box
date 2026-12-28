@@ -1,0 +1,195 @@
+version: 1
+
+service:
+  # Bind locally by default; expose the service only through a trusted private network.
+  host: "127.0.0.1"
+  port: 8090
+  authentication:
+    enabled: true
+    bearer_token: "${CODE_EXECUTION_API_TOKEN}"
+  request_timeout_seconds: 45
+
+api:
+  response_format: "json"
+  execution_id_format: "uuid"
+  statuses:
+    - "queued"
+    - "running"
+    - "completed"
+    - "failed"
+    - "timeout"
+
+execution:
+  auto_run_after_generation:
+    enabled: false
+    manual_run_button_enabled: true
+  supported_languages:
+    - "python"
+    - "javascript"
+    - "go"
+  concurrency:
+    # Keep one code execution active; additional requests wait in the bounded queue.
+    max_running_jobs: 1
+    max_queued_jobs: 16
+    # Keep one shared, reusable container for each enabled language.
+    max_persistent_containers: 3
+  timeout_seconds: 15
+  max_timeout_seconds: 30
+  max_source_bytes: 1048576
+  output:
+    max_bytes_per_stream: 65536
+    overflow_behavior: "truncate_and_mark"
+    capture_stdout: true
+    capture_stderr: true
+    return_exit_code: true
+    memory_sampling_interval_ms: 500
+  working_directory: "/workspace"
+
+security:
+  isolation: "docker"
+  network_access: false
+  filesystem:
+    read_only_root_filesystem: true
+    allow_host_bind_mounts: false
+    allow_docker_socket: false
+    workspace:
+      type: "tmpfs"
+      path: "/workspace"
+      max_size_mb: 256
+      owner: "10001:10001"
+    temporary_directory:
+      type: "tmpfs"
+      path: "/tmp"
+      max_size_mb: 256
+      options:
+        - "noexec"
+        - "nosuid"
+        - "nodev"
+  container:
+    runtime_binary: "docker"
+    image_pull_policy: "never"
+    privileged: false
+    supervisor_user: "10000:10000"
+    user: "10001:10001"
+    read_only: true
+    drop_capabilities:
+      - "ALL"
+    security_options:
+      - "no-new-privileges:true"
+    # Docker applies its default seccomp profile when no custom profile is set.
+    pids_limit: 64
+    cpu_limit: 2.0
+    memory_limit_mb: 768
+    memory_swap_limit_mb: 768
+    image_pull_timeout_seconds: 300
+    cleanup_timeout_seconds: 5
+    # Shared language containers are removed when the execution service shuts down.
+    cleanup_on_service_shutdown: true
+
+runtimes:
+  go:
+    image: "golang:1.24-alpine"
+    version: "1.24"
+    source_filename: "main.go"
+    environment:
+      GOCACHE: "/tmp/go-cache"
+      GOMAXPROCS: "2"
+      GOPROXY: "off"
+      GOTOOLCHAIN: "local"
+    compile:
+      enabled: true
+      command: ["go", "build", "-p", "2", "-o", "/workspace/program", "main.go"]
+    run:
+      command: ["/workspace/program"]
+    timeout_seconds: 30
+  python:
+    image: "local/ai-chat-box-python:3.13-numpy-pandas"
+    version: "3.13"
+    source_filename: "main.py"
+    compile:
+      enabled: false
+    run:
+      command: ["python", "-I", "/workspace/main.py"]
+    timeout_seconds: 15
+  javascript:
+    image: "node:22-alpine"
+    runtime: "Node.js"
+    version: "22"
+    source_filename: "main.js"
+    compile:
+      enabled: false
+    run:
+      command: ["node", "/workspace/main.js"]
+    timeout_seconds: 15
+  typescript:
+    # Build this local image with the pinned TypeScript compiler preinstalled.
+    image: "local/ai-chat-box-typescript:5.8.3-node22"
+    runtime: "Node.js"
+    runtime_version: "22"
+    compiler: "TypeScript"
+    compiler_version: "5.8.3"
+    source_filename: "main.ts"
+    compile:
+      enabled: true
+      command:
+        [
+          "tsc",
+          "--target",
+          "ES2022",
+          "--module",
+          "commonjs",
+          "--outDir",
+          "/workspace/dist",
+          "/workspace/main.ts",
+        ]
+    run:
+      command: ["node", "/workspace/dist/main.js"]
+    timeout_seconds: 20
+  cpp:
+    image: "gcc:14"
+    compiler: "g++"
+    version: "14"
+    source_filename: "main.cpp"
+    compile:
+      enabled: true
+      command:
+        [
+          "g++",
+          "-std=c++20",
+          "-O2",
+          "-Wall",
+          "-Wextra",
+          "/workspace/main.cpp",
+          "-o",
+          "/workspace/program",
+        ]
+    run:
+      command: ["/workspace/program"]
+    timeout_seconds: 20
+  java:
+    image: "eclipse-temurin:21-jdk-alpine"
+    version: "21"
+    source_filename: "Main.java"
+    compile:
+      enabled: true
+      command: ["javac", "-d", "/workspace", "/workspace/Main.java"]
+    run:
+      command: ["java", "-cp", "/workspace", "Main"]
+    timeout_seconds: 25
+
+frontend_preview:
+  enabled: true
+  execution_service: false
+  render_html_css_javascript: true
+  isolation:
+    iframe_sandbox:
+      - "allow-scripts"
+    allow_same_origin: false
+    allow_network_access: false
+    allow_forms: false
+    allow_popups: false
+    allow_top_navigation: false
+    content_security_policy: >-
+      default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';
+      img-src data: blob:; font-src data:; connect-src 'none'; media-src data: blob:;
+      object-src 'none'; base-uri 'none'; form-action 'none'

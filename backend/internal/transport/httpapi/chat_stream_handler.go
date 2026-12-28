@@ -5,10 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
-
-	"ai-chat-box/internal/application/chat"
 )
 
 type streamChunk struct {
@@ -21,6 +20,7 @@ type streamStatus struct {
 
 type streamCompletion struct {
 	References []ChatReference `json:"references"`
+	Documents  []ChatDocument  `json:"documents,omitempty"`
 }
 
 type streamFailure struct {
@@ -29,6 +29,10 @@ type streamFailure struct {
 }
 
 func (handler *ChatHandler) Stream(c *gin.Context) {
+	userID, ok := authenticatedUserID(c)
+	if !ok {
+		return
+	}
 	request, uploads, err := bindChatRequest(c)
 	if err != nil {
 		var requestErr *requestError
@@ -49,14 +53,21 @@ func (handler *ChatHandler) Stream(c *gin.Context) {
 	status := "Generating your response..."
 	if len(uploads) > 0 {
 		status = "Reading your documents and preparing context..."
+	} else if isDocumentGenerationRequest(request.Message) {
+		status = "Generating your document..."
 	}
 	if err := writeStreamEvent(c, "status", streamStatus{Message: status}); err != nil {
 		return
 	}
 
+	prompt := promptFromRequest(request)
+	prompt.OnStatus = func(message string) error {
+		return writeStreamEvent(c, "status", streamStatus{Message: message})
+	}
 	response, err := handler.service.Stream(
 		c.Request.Context(),
-		promptFromRequest(request),
+		userID,
+		prompt,
 		uploads,
 		func(text string) error {
 			return writeStreamEvent(c, "chunk", streamChunk{Text: text})
@@ -66,14 +77,9 @@ func (handler *ChatHandler) Stream(c *gin.Context) {
 		if c.Request.Context().Err() != nil {
 			return
 		}
-		message := "LLM request failed"
-		statusCode := http.StatusBadGateway
-		if errors.Is(err, chat.ErrEmptyMessage) {
-			message = "message cannot be empty"
-			statusCode = http.StatusBadRequest
-		} else if documentStatus, documentMessage, ok := documentErrorResponse(err); ok {
-			message = documentMessage
-			statusCode = documentStatus
+		message, statusCode := "LLM request failed", http.StatusBadGateway
+		if status, responseMessage, ok := chatErrorResponse(err); ok {
+			message, statusCode = responseMessage, status
 		} else {
 			handler.logger.Error("stream chat response", "error", err)
 		}
@@ -91,7 +97,15 @@ func (handler *ChatHandler) Stream(c *gin.Context) {
 			Location: reference.Location,
 		})
 	}
-	if err := writeStreamEvent(c, "complete", streamCompletion{References: references}); err != nil {
+	documents := make([]ChatDocument, 0, len(response.Documents))
+	for _, document := range response.Documents {
+		documents = append(documents, ChatDocument{
+			ID: document.ID, ConversationID: document.ConversationID,
+			Name: document.Name, Format: document.Format,
+			URL: "/documents/" + document.ID,
+		})
+	}
+	if err := writeStreamEvent(c, "complete", streamCompletion{References: references, Documents: documents}); err != nil {
 		handler.logger.Error("write chat stream completion", "error", err)
 	}
 }
@@ -106,4 +120,22 @@ func writeStreamEvent(c *gin.Context, event string, payload any) error {
 	}
 	c.Writer.Flush()
 	return nil
+}
+
+func isDocumentGenerationRequest(message string) bool {
+	message = strings.ToLower(strings.TrimSpace(message))
+	if message == "" {
+		return false
+	}
+	for _, keyword := range []string{
+		"pdf", "docx", "word document", "markdown document",
+		"generate document", "create document", "make document",
+		"generate a pdf", "create a pdf", "make a pdf",
+	} {
+		if strings.Contains(message, keyword) {
+			return true
+		}
+	}
+	return strings.Contains(message, "generate") &&
+		(strings.Contains(message, "report") || strings.Contains(message, "document"))
 }

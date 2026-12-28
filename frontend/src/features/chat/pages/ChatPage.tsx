@@ -2,9 +2,12 @@ import { useEffect } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { ErrorNotice } from '../../../shared/components/ErrorNotice'
 import { useAuthStore } from '../../auth/store/authStore'
+import { CreditUsageCard } from '../components/CreditUsageCard'
+import { SystemPromptSettingsPanel } from '../components/SystemPromptSettings'
 import { ConversationSidebar } from '../components/ConversationSidebar'
 import { ChatComposer } from '../components/ChatComposer'
 import { ChatTranscript } from '../components/ChatTranscript'
+import { RobotAvatarIcon } from '../components/RobotAvatarIcon'
 import { useChatStore } from '../store/chatStore'
 
 export function ChatPage() {
@@ -15,6 +18,7 @@ export function ChatPage() {
   const isLoading = useChatStore((state) => state.isLoading)
   const isSending = useChatStore((state) => state.isSending)
   const statusMessage = useChatStore((state) => state.statusMessage)
+  const usageSummary = useChatStore((state) => state.usageSummary)
   const error = useChatStore((state) => state.error)
   const dismissError = useChatStore((state) => state.dismissError)
   const resetChat = useChatStore((state) => state.reset)
@@ -49,8 +53,8 @@ export function ChatPage() {
     <div className="app-shell">
       <aside className="sidebar">
         <NavLink className="brand" to="/chat">
-          <span className="brand-mark" aria-hidden="true">
-            ✦
+          <span className="brand-mark brand-mark-robot" role="img" aria-label="AI Chat Box">
+            <RobotAvatarIcon />
           </span>
           <span>AI Chat Box</span>
         </NavLink>
@@ -68,15 +72,26 @@ export function ChatPage() {
             {authBusy ? 'Signing out…' : 'Sign out'}
           </button>
         </div>
+        <SystemPromptSettingsPanel />
+        <NavLink
+          to="/settings/mcp-connections"
+          className={({ isActive }) =>
+            `sidebar-settings-link${isActive ? ' sidebar-settings-link-active' : ''}`
+          }
+        >
+          <span>MCP connections</span>
+          <span>Manage</span>
+        </NavLink>
+        {usageSummary && <CreditUsageCard summary={usageSummary} />}
         <div className="sidebar-note">
-          <strong>Backend memory storage</strong>
-          Accounts separate chats in memory. Users and history reset when the server restarts; uploaded files are not retained.
+          <strong>PostgreSQL storage</strong>
+          Chat history is saved per account. Uploaded files are processed for requests and not retained.
         </div>
       </aside>
 
       <main className="chat-workspace">
         <header className="topbar">
-          <h1>Assistant</h1>
+          <h1>{activeConversation?.title ?? 'Assistant'}</h1>
           <div className="connection-indicator">
             <span className="connection-dot" aria-hidden="true" />
             Gemini assistant
@@ -84,8 +99,6 @@ export function ChatPage() {
         </header>
 
         <div className="chat-content">
-          <h2 className="chat-heading">A clearer way to think</h2>
-          <p className="chat-subheading">Ask a question and start a conversation.</p>
           {authError && <ErrorNotice message={authError} onDismiss={dismissAuthError} />}
           {error && <ErrorNotice message={error} onDismiss={dismissError} />}
           {!activeConversation && !isLoading && (
@@ -93,8 +106,13 @@ export function ChatPage() {
               Retry loading chats
             </button>
           )}
-          <ChatTranscript messages={visibleMessages} isSending={isSending} statusMessage={statusMessage} />
-          <ChatComposer key={activeConversation?.id ?? 'no-conversation'} />
+          <ChatTranscript
+            key={`transcript-${activeConversation?.id ?? 'none'}`}
+            messages={visibleMessages}
+            isSending={isSending}
+            statusMessage={statusMessage}
+          />
+          <ChatComposer key={`composer-${activeConversation?.id ?? 'none'}`} />
         </div>
       </main>
     </div>

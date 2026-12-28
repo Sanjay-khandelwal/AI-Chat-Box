@@ -117,16 +117,22 @@ func (handler *ConversationHandler) StreamMessage(c *gin.Context) {
 	status := "Generating your response..."
 	if len(uploads) > 0 {
 		status = "Reading your documents and preparing context..."
+	} else if isDocumentGenerationRequest(request.Message) {
+		status = "Generating your document..."
 	}
 	if err := writeStreamEvent(c, "status", streamStatus{Message: status}); err != nil {
 		return
 	}
 
+	prompt := promptFromRequest(request)
+	prompt.OnStatus = func(message string) error {
+		return writeStreamEvent(c, "status", streamStatus{Message: message})
+	}
 	response, err := handler.chat.StreamInConversation(
 		c.Request.Context(),
 		userID,
 		c.Param("conversationID"),
-		promptFromRequest(request),
+		prompt,
 		uploads,
 		func(text string) error {
 			return writeStreamEvent(c, "chunk", streamChunk{Text: text})
@@ -145,7 +151,18 @@ func (handler *ConversationHandler) StreamMessage(c *gin.Context) {
 		}
 		return
 	}
-	if err := writeStreamEvent(c, "complete", streamCompletion{References: referencesResponse(response.References)}); err != nil {
+	documents := make([]ChatDocument, 0, len(response.Documents))
+	for _, document := range response.Documents {
+		documents = append(documents, ChatDocument{
+			ID: document.ID, ConversationID: document.ConversationID,
+			Name: document.Name, Format: document.Format,
+			URL: "/documents/" + document.ID,
+		})
+	}
+	if err := writeStreamEvent(c, "complete", streamCompletion{
+		References: referencesResponse(response.References),
+		Documents:  documents,
+	}); err != nil {
 		handler.logger.Error("write conversation stream completion", "error", err)
 	}
 }
@@ -160,6 +177,9 @@ func (handler *ConversationHandler) writeConversationError(c *gin.Context, opera
 }
 
 func conversationStreamError(err error) (string, int) {
+	if status, message, ok := chatErrorResponse(err); ok {
+		return message, status
+	}
 	switch {
 	case errors.Is(err, conversationdomain.ErrNotFound):
 		return "conversation not found", http.StatusNotFound
@@ -167,11 +187,8 @@ func conversationStreamError(err error) (string, int) {
 		return "this conversation has reached its message limit", http.StatusConflict
 	case errors.Is(err, conversationdomain.ErrMessageTooLarge):
 		return "conversation message exceeds the supported size", http.StatusRequestEntityTooLarge
-	case errors.Is(err, conversationdomain.ErrInvalidMessage), errors.Is(err, chat.ErrEmptyMessage):
+	case errors.Is(err, conversationdomain.ErrInvalidMessage):
 		return "message cannot be empty", http.StatusBadRequest
-	}
-	if status, message, ok := documentErrorResponse(err); ok {
-		return message, status
 	}
 	return "LLM request failed", http.StatusBadGateway
 }
@@ -194,6 +211,7 @@ func conversationResponse(conversation conversationdomain.Conversation) Conversa
 			Content:     message.Content,
 			Attachments: message.Attachments,
 			References:  referencesResponse(message.References),
+			Documents:   conversationDocumentsResponse(message.Documents),
 			Incomplete:  message.Incomplete,
 			CreatedAt:   formatTime(message.CreatedAt),
 		})
@@ -205,6 +223,18 @@ func conversationResponse(conversation conversationdomain.Conversation) Conversa
 		UpdatedAt: formatTime(conversation.UpdatedAt),
 		Messages:  messages,
 	}
+}
+
+func conversationDocumentsResponse(documents []conversationdomain.Document) []ChatDocument {
+	response := make([]ChatDocument, 0, len(documents))
+	for _, document := range documents {
+		response = append(response, ChatDocument{
+			ID: document.ID, ConversationID: document.ConversationID,
+			Name: document.Name, Format: document.Format,
+			URL: "/documents/" + document.ID,
+		})
+	}
+	return response
 }
 
 func referencesResponse(references []llm.Reference) []ChatReference {

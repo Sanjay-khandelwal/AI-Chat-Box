@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import type { ChatConversationSummary } from '../model/chat'
+import { ConfirmDialog } from '../../../shared/components/ConfirmDialog'
 
 interface ConversationSidebarProps {
   conversations: ChatConversationSummary[]
@@ -17,6 +19,9 @@ export function ConversationSidebar({
   onSelect,
   onDelete,
 }: ConversationSidebarProps) {
+  const [conversationToDelete, setConversationToDelete] =
+    useState<ChatConversationSummary | null>(null)
+
   return (
     <section className="conversation-history" aria-label="Recent conversations">
       <div className="conversation-history-heading">
@@ -52,13 +57,25 @@ export function ConversationSidebar({
                 type="button"
                 aria-label={`Delete ${conversation.title}`}
                 disabled={disabled}
-                onClick={() => onDelete(conversation.id)}
+                onClick={() => setConversationToDelete(conversation)}
               >
                 ×
               </button>
             </li>
           ))}
         </ul>
+      )}
+      {conversationToDelete && (
+        <ConfirmDialog
+          title="Delete conversation?"
+          message={`Delete "${conversationToDelete.title}" and all its messages? This cannot be undone.`}
+          confirmLabel="Delete chat"
+          onCancel={() => setConversationToDelete(null)}
+          onConfirm={() => {
+            onDelete(conversationToDelete.id)
+            setConversationToDelete(null)
+          }}
+        />
       )}
     </section>
   )

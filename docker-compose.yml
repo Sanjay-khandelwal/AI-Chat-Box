@@ -1,0 +1,122 @@
+services:
+  whisper:
+    image: ghcr.io/ggml-org/whisper.cpp:main
+    restart: unless-stopped
+    environment:
+      WHISPER_MODEL: ${WHISPER_MODEL:-base}
+    command:
+      - |
+        set -e
+        if [ ! -s "/models/ggml-$${WHISPER_MODEL}.bin" ]; then
+          ./models/download-ggml-model.sh "$${WHISPER_MODEL}" /models
+        fi
+        exec whisper-server \
+          --model "/models/ggml-$${WHISPER_MODEL}.bin" \
+          --host 0.0.0.0 \
+          --port 8080 \
+          --threads 4 \
+          --language auto \
+          --no-gpu \
+          --convert
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - whisper-models:/models
+
+  tts:
+    build:
+      context: ./tts
+    image: ai-chat-box-piper:local
+    restart: unless-stopped
+    environment:
+      PIPER_VOICE: ${PIPER_VOICE:-en_US-lessac-medium}
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        default_voice="$${PIPER_VOICE:-en_US-lessac-medium}"
+        for voice in "$${default_voice}" en_US-lessac-medium en_US-amy-medium en_US-ryan-medium en_US-hfc_female-medium en_US-hfc_male-medium; do
+          if [ ! -s "/data/$${voice}.onnx" ] || [ ! -s "/data/$${voice}.onnx.json" ]; then
+            python3 -m piper_tts.download_voices "$${voice}" --data-dir /data
+          fi
+        done
+        exec python3 -m piper_tts.http_server \
+          -m "$${default_voice}" \
+          --host 0.0.0.0 \
+          --port 5000 \
+          --data-dir /data
+    ports:
+      - "127.0.0.1:5111:5000"
+    volumes:
+      - piper-models:/data
+    healthcheck:
+      test:
+        - CMD
+        - python3
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=2).read()"
+      interval: 10s
+      timeout: 3s
+      retries: 20
+      start_period: 120s
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ai_chat_box
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev-postgres-password}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - ai-chat-box-postgres-pg17:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ai_chat_box"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-dev-postgres-password}@postgres:5432/ai_chat_box?sslmode=disable
+      BACKEND_PORT: "8080"
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173}
+      WHISPER_URL: http://whisper:8080
+      TTS_URL: http://tts:5000
+      PIPER_VOICE: ${PIPER_VOICE:-en_US-lessac-medium}
+      AUDIO_MAX_SIZE: ${AUDIO_MAX_SIZE:-26214400}
+      AUDIO_SAMPLE_RATE: ${AUDIO_SAMPLE_RATE:-16000}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      whisper:
+        condition: service_started
+      tts:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BACKEND_HOST_PORT:-8080}:8080"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${FRONTEND_HOST_PORT:-3000}:80"
+
+volumes:
+  ai-chat-box-postgres-pg17:
+  whisper-models:
+  piper-models:

@@ -1,0 +1,22 @@
+{
+  "inputs": [
+    {
+      "id": "postgresDatabaseUrl",
+      "type": "promptString",
+      "description": "Enter your own PostgreSQL connection URL for this local VS Code session",
+      "password": true
+    }
+  ],
+  "servers": {
+    "ai-chat-box-mcp": {
+      "type": "stdio",
+      "command": "go",
+      "args": ["run", "./cmd/server"],
+      "cwd": "${workspaceFolder}/mcp-server",
+      "env": {
+        "MCP_TRANSPORT": "stdio",
+        "DATABASE_URL": "${input:postgresDatabaseUrl}"
+      }
+    }
+  }
+}

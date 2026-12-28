@@ -43,6 +43,41 @@ export async function postJson<TResponse>(
   )
 }
 
+export async function postBlob(path: string, body: unknown, contentType: string): Promise<Blob> {
+  const response = await sendRequest(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    const payload = await readErrorPayload(response)
+    throw new ApiError(
+      getServerError(payload) ?? `Request failed with status ${response.status}.`,
+      response.status,
+    )
+  }
+  if (response.headers.get('content-type')?.split(';', 1)[0].trim() !== contentType) {
+    throw new ApiError('The server returned an invalid audio response.', response.status)
+  }
+  return response.blob()
+}
+
+export async function putJson<TResponse>(
+  path: string,
+  body: unknown,
+  isResponse: (value: unknown) => value is TResponse,
+): Promise<TResponse> {
+  return requestJson(
+    path,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    isResponse,
+  )
+}
+
 export async function postFormData<TResponse>(
   path: string,
   body: FormData,
@@ -54,7 +89,7 @@ export async function postFormData<TResponse>(
 export async function deleteResource(path: string): Promise<void> {
   const response = await sendRequest(path, { method: 'DELETE' })
   if (!response.ok) {
-    const payload = await readResponsePayload(response)
+    const payload = await readErrorPayload(response)
     throw new ApiError(
       getServerError(payload) ?? `Request failed with status ${response.status}.`,
       response.status,
@@ -65,7 +100,7 @@ export async function deleteResource(path: string): Promise<void> {
 export async function postResource(path: string): Promise<void> {
   const response = await sendRequest(path, { method: 'POST' })
   if (!response.ok) {
-    const payload = await readResponsePayload(response)
+    const payload = await readErrorPayload(response)
     throw new ApiError(
       getServerError(payload) ?? `Request failed with status ${response.status}.`,
       response.status,
@@ -87,7 +122,7 @@ export async function postEventStream(
   })
 
   if (!response.ok) {
-    const payload = await readResponsePayload(response)
+    const payload = await readErrorPayload(response)
     throw new ApiError(
       getServerError(payload) ?? `Request failed with status ${response.status}.`,
       response.status,
@@ -176,15 +211,15 @@ async function requestJson<TResponse>(
   isResponse: (value: unknown) => value is TResponse,
 ): Promise<TResponse> {
   const response = await sendRequest(path, init)
-  const payload = await readResponsePayload(response)
-
   if (!response.ok) {
+    const payload = await readErrorPayload(response)
     throw new ApiError(
       getServerError(payload) ?? `Request failed with status ${response.status}.`,
       response.status,
     )
   }
 
+  const payload = await readResponsePayload(response)
   if (!isResponse(payload)) {
     throw new ApiError('The server returned an unexpected response.', response.status)
   }
@@ -205,5 +240,13 @@ async function readResponsePayload(response: Response): Promise<unknown> {
     return await response.json()
   } catch {
     throw new ApiError('The server returned an invalid response.', response.status)
+  }
+}
+
+async function readErrorPayload(response: Response): Promise<unknown> {
+  try {
+    return await response.json()
+  } catch {
+    return undefined
   }
 }
